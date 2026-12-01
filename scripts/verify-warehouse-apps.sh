@@ -24,7 +24,7 @@
 #   DK_ASSET_ID         受管物化资产 ID     默认 mt_pr2_ads_region_gmv
 #   DK_API_CODE         临时 API 编码       默认 verify-app-<epoch>
 #   DK_API_VERSION      API 版本号          默认 1
-#   DK_RUNTIME_SUBJECT  应用运行主体        默认同 DK_USERNAME（需在该项目内且可用）
+#   DK_RUNTIME_SUBJECT  应用运行主体账号 ID 默认当前登录账号 ID
 #   DK_QUOTA_A          应用 A 配额(次/分)  默认 2
 #   DK_QUOTA_B          应用 B 配额(次/分)  默认 5
 #   DK_TTL_HOURS        凭据有效期（小时）  默认 1
@@ -50,7 +50,7 @@ ASSET_ID="${DK_ASSET_ID:-mt_pr2_ads_region_gmv}"
 STAMP="$(date +%s)"
 API_CODE="${DK_API_CODE:-verify-app-${STAMP}}"
 API_VERSION="${DK_API_VERSION:-1}"
-RUNTIME_SUBJECT="${DK_RUNTIME_SUBJECT:-$USERNAME}"
+RUNTIME_SUBJECT="${DK_RUNTIME_SUBJECT:-}"
 QUOTA_A="${DK_QUOTA_A:-2}"
 QUOTA_B="${DK_QUOTA_B:-5}"
 TTL_HOURS="${DK_TTL_HOURS:-1}"
@@ -197,7 +197,7 @@ command -v jq   >/dev/null 2>&1 || { echo "缺少 jq" >&2; exit 2; }
 
 printf 'PR C · 数仓 API 应用注册、配额与调用审计验收\n'
 note "网关=${GATEWAY} 项目=${PROJECT_ID} 业务日=${BIZ_DATE}"
-note "临时 API=${API_CODE} v${API_VERSION} 运行主体=${RUNTIME_SUBJECT}"
+note "临时 API=${API_CODE} v${API_VERSION}"
 note "配额：应用A=${QUOTA_A}/分 应用B=${QUOTA_B}/分"
 
 # ---------------------------------------------------------------- 1. 登录
@@ -223,6 +223,15 @@ else
   fi
 fi
 AUTH="Bearer $JWT"
+if [[ -z "$RUNTIME_SUBJECT" ]]; then
+  request GET /api/auth/info "" "$AUTH"
+  RUNTIME_SUBJECT=$(jget '.data.user.id // empty')
+  if [[ "$RESP_CODE" != "0" || -z "$RUNTIME_SUBJECT" ]]; then
+    verdict 0 "读取运行主体账号 ID" "code=0 且有账号 ID" "$HTTP_STATUS" "$RESP_CODE" "$(jget '.msg // empty')"
+    finish 1
+  fi
+fi
+note "应用运行主体账号 ID=${RUNTIME_SUBJECT}"
 
 # ------------------------------------------------- 2. 分区就绪检查
 step "2/14 受管物化分区就绪检查"
