@@ -4,6 +4,7 @@ import { listFlinkAssets, type FlinkAsset, type FlinkAssetKind } from '@/api/fli
 import DkButton from '@/paas-ui/DkButton.vue'
 import DkPageHeader from '@/paas-ui/DkPageHeader.vue'
 import FlinkRunsPanel from '@/views/workflow/flink/FlinkRunsPanel.vue'
+import FlinkOperationsOverview from './FlinkOperationsOverview.vue'
 import { projectLocation, useRealtimeProject } from './projectContext'
 
 const { project, canRun } = useRealtimeProject()
@@ -53,6 +54,7 @@ watch([project, kind], () => {
 <template>
   <div class="operations">
     <DkPageHeader title="作业运维" description="选择作业查看运行记录、检查点、运行指标和告警。" />
+    <FlinkOperationsOverview v-if="project" />
     <section v-if="project" class="dk-panel jobs" aria-label="作业列表">
       <form class="filters" @submit.prevent="search">
         <el-select v-model="kind" aria-label="作业类型" class="kind">

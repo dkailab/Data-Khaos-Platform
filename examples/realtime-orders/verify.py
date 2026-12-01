@@ -344,7 +344,7 @@ class Lab:
         return self.rest(f"/jobs/{job}/checkpoints")["latest"][kind]
 
     def recover(self, jobs):
-        restored = self.restart_taskmanager(jobs, """
+        restored, _ = self.restart_taskmanager(jobs, """
             UPDATE orders_source.orders SET status='PAID',amount_cents=8000,change_version=3 WHERE order_id=102;
             UPDATE orders_source.orders
               SET region='east',amount_cents=25000,change_version=2,
@@ -368,14 +368,16 @@ class Lab:
             self.mysql(pending_sql)
             wait_for("Flink noticed worker loss", lambda: self.rest("/overview")["taskmanagers"] == 0, seconds=40)
         finally:
+            restart_requested_at = time.monotonic()
             self.compose("start", "taskmanager")
 
         def restored_checkpoint(job, checkpoint_id):
             restored = self.checkpoint(job, "restored")
             return restored if restored and restored["id"] >= checkpoint_id + 2 else None
 
-        return [wait_for("restored checkpoint", lambda: restored_checkpoint(job, checkpoint_id))["id"]
-                for job, checkpoint_id in zip(jobs, baseline)]
+        restored = [wait_for("restored checkpoint", lambda: restored_checkpoint(job, checkpoint_id))["id"]
+                    for job, checkpoint_id in zip(jobs, baseline)]
+        return restored, restart_requested_at
 
     def assert_refunds(self, label):
         expected = self.result(f"SELECT {REFUND_COLUMNS} FROM orders_source.order_refunds ORDER BY refund_id;")
@@ -420,7 +422,7 @@ class Lab:
         self.assert_refunds("nullable unprojected column")
         print("PASS compatible add-column: existing refund projection kept consuming", flush=True)
 
-        restored = self.restart_taskmanager(jobs, """
+        restored, _ = self.restart_taskmanager(jobs, """
             UPDATE orders_source.orders SET amount_cents=12500,change_version=3 WHERE order_id=101;
             UPDATE orders_source.order_refunds SET amount_cents=1500,change_version=4 WHERE refund_id=101;
             INSERT INTO orders_source.order_refunds (refund_id,order_id,amount_cents,reason,change_version)
@@ -464,6 +466,97 @@ class Lab:
                           "source_table": "orders_source.order_refunds", "column": "reason",
                           "operation": "drop.column", "flink_evidence": evidence}), flush=True)
         print("PASS breaking change blocked: Kafka offsets and both published projections unchanged", flush=True)
+
+    def verify_load(self, jobs):
+        batches = 16
+        rows_per_table = 500
+        interval_seconds = 5
+        first_id = 10_000
+        job_names = ("cdc", "orders", "refunds")
+        self.assert_current("load fixture snapshot")
+        self.assert_refunds("load fixture snapshot")
+        initial = [wait_for("initial load checkpoint", lambda: self.checkpoint(job, "completed")) for job in jobs]
+
+        samples = []
+        started = time.monotonic()
+        for batch in range(batches):
+            due = started + batch * interval_seconds
+            time.sleep(max(0, due - time.monotonic()))
+            batch_start = time.monotonic()
+            next_id = first_id + (batch + 1) * rows_per_table
+            self.mysql(load_batch(next_id - rows_per_table, next_id))
+            committed = time.monotonic()
+            landing = self.mysql(f"""
+                SELECT
+                  (SELECT COUNT(*) FROM orders_serving.dwd_paid_orders
+                   WHERE order_id >= {first_id} AND order_id < {next_id}),
+                  (SELECT COUNT(*) FROM orders_serving.dwd_order_refunds
+                   WHERE refund_id >= {first_id} AND refund_id < {next_id});
+            """)
+            orders, refunds = map(int, landing.split("\t"))
+            overview = self.rest("/overview")
+            if overview["jobs-running"] != len(jobs):
+                raise RuntimeError(f"Expected {len(jobs)} running jobs during load, got {overview['jobs-running']}")
+            samples.append({
+                "batch": batch + 1,
+                "commit_offset_seconds": round(committed - started, 3),
+                "start_delay_seconds": round(batch_start - due, 3),
+                "slots_total": overview["slots-total"],
+                "slots_available": overview["slots-available"],
+                "pending_orders": next_id - first_id - orders,
+                "pending_refunds": next_id - first_id - refunds,
+            })
+        print(f"Load submitted: {batches} batches of {rows_per_table} rows per table", flush=True)
+        self.assert_current("after sustained load")
+        self.assert_refunds("after sustained load")
+        drain_seconds = round(time.monotonic() - committed, 3)
+        checkpoint_stats = {}
+        for name, job, before in zip(job_names, jobs, initial):
+            def advanced_checkpoint():
+                latest = self.checkpoint(job, "completed")
+                return latest if latest and latest["id"] > before["id"] else None
+
+            after = wait_for("checkpoint advanced during load", advanced_checkpoint)
+            checkpoint_stats[name] = {
+                "before_id": before["id"], "after_id": after["id"],
+                "before_state_bytes": before["state_size"], "after_state_bytes": after["state_size"],
+            }
+
+        restored, restart_requested_at = self.restart_taskmanager(jobs, load_batch(next_id, next_id + rows_per_table))
+        self.assert_current("after load and checkpoint restore")
+        self.assert_refunds("after load and checkpoint restore")
+        wait_for("all jobs running after worker restart", lambda: self.rest("/overview")["jobs-running"] == len(jobs))
+        print(json.dumps({
+            "scenario": "sustained_load",
+            "batches": batches,
+            "rows_per_table_per_batch": rows_per_table,
+            "interval_seconds": interval_seconds,
+            "running_jobs": len(jobs),
+            "samples": samples,
+            "drain_seconds": drain_seconds,
+            "checkpoints": checkpoint_stats,
+            "recovery": {
+                "rows_per_table_written_while_stopped": rows_per_table,
+                "restored_checkpoint_ids": dict(zip(job_names, restored)),
+                "restart_to_reconciliation_seconds": round(time.monotonic() - restart_requested_at, 3),
+            },
+        }), flush=True)
+
+
+def load_batch(first_id, end_id):
+    regions = ("north", "east", "west")
+    orders = ",\n".join(
+        f"({key},'{regions[key % 3]}',{100 + key % 50},'PAID',"
+        f"UNIX_TIMESTAMP('2026-11-16 16:10:00')*1000+{(key // 3 % 20) * 60_000},1)"
+        for key in range(first_id, end_id)
+    )
+    refunds = ",\n".join(f"({key},{key},10,'partial',1)" for key in range(first_id, end_id))
+    return f"""
+        START TRANSACTION;
+        INSERT INTO orders_source.orders VALUES {orders};
+        INSERT INTO orders_source.order_refunds VALUES {refunds};
+        COMMIT;
+    """
 
 
 def assert_route(records, table, key_field, expected):
@@ -523,6 +616,8 @@ def main(argv=None):
                       help="Verify snapshot and incremental CDC against DWD, DWS and ADS only")
     mode.add_argument("--multi-table", action="store_true",
                       help="Verify two CDC routes, schema evolution and checkpoint recovery")
+    mode.add_argument("--load", action="store_true",
+                      help="Measure double-table ingestion, checkpoint size and recovery under sustained load")
     parser.add_argument("--reconcile-project", help="Compare ADS tables in an existing Compose example project")
     parser.add_argument("--biz-date", type=parse_business_day, help="Business date to compare (YYYY-MM-DD)")
     parser.add_argument("--recompute", action="store_true", help="Run fresh bounded Flink reconciliation for --biz-date")
@@ -530,8 +625,8 @@ def main(argv=None):
     if args.recompute and not (args.reconcile_project and args.biz_date):
         parser.error("--recompute requires --reconcile-project and --biz-date")
     if args.reconcile_project:
-        if args.keep or args.smoke or args.multi_table:
-            parser.error("--keep, --smoke and --multi-table apply only when starting the example project")
+        if args.keep or args.smoke or args.multi_table or args.load:
+            parser.error("--keep, --smoke, --multi-table and --load apply only when starting the example project")
         # Compose resolves the mount paths even for exec into a running container.
         if not os.environ.get("DK_CDC_CACHE"):
             os.environ["DK_CDC_CACHE"] = str(Path(tempfile.gettempdir()) / "data-khaos-cdc-3.6.0")
@@ -550,11 +645,15 @@ def main(argv=None):
     lab = Lab(project)
     print(f"Compose project {project}; cache {os.environ['DK_CDC_CACHE']}", flush=True)
     try:
-        lab.setup(multi_table=args.multi_table)
-        if args.multi_table:
+        multi_table = args.multi_table or args.load
+        lab.setup(multi_table=multi_table)
+        if multi_table:
             jobs = lab.submit(multi_table=True)
             print(f"Flink REST {lab.rest_url}   jobs {' '.join(jobs)}", flush=True)
-            lab.verify_multitable(jobs)
+            if args.load:
+                lab.verify_load(jobs)
+            else:
+                lab.verify_multitable(jobs)
             return
         if not args.smoke:
             # Run the independent window fixture before the long-running jobs share the TaskManager.

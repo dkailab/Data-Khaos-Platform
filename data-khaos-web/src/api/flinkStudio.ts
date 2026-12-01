@@ -58,7 +58,8 @@ interface EditInput {
   definition: FlinkDefinition
 }
 
-const base = (project: string) => `/workflow/flink/projects/${encodeURIComponent(project)}/assets`
+const projectBase = (project: string) => `/workflow/flink/projects/${encodeURIComponent(project)}`
+const base = (project: string) => `${projectBase(project)}/assets`
 const asset = (project: string, id: string) => `${base(project)}/${encodeURIComponent(id)}`
 const revision = (project: string, id: string, version: number) => `${asset(project, id)}/versions/${version}`
 
@@ -110,6 +111,37 @@ export interface FlinkRun {
 export function listFlinkRuns(project: string, id: string, current: number, size: number) {
   return get<{ enabled: boolean; page: PageResult<FlinkRun>; activeRun?: FlinkRun | null }>(
     `${asset(project, id)}/runs`, { current, size })
+}
+
+export type FlinkOpenAlertType = 'OPEN' | 'PRESSURE_OPEN' | 'KAFKA_OPEN' | 'WMARK_OPEN'
+export type FlinkAlertNotificationStatus = 'NOT_CONFIGURED' | 'NO_RECORD' | 'PENDING' | 'DELIVERED'
+
+export interface FlinkOpenAlert {
+  id: string
+  type: FlinkOpenAlertType
+  assetId: string
+  assetName: string
+  runId: string
+  openedAt: string
+  notification: FlinkAlertNotificationStatus
+}
+
+export interface FlinkOperationsReading {
+  value: number | null
+  reportingRuns: number
+}
+
+export interface FlinkOperationsSnapshot {
+  observedAt: string
+  runs: { active: number; running: number; submitting: number; reconciling: number; failedLastDay: number }
+  kafkaLag: FlinkOperationsReading | null
+  watermarkLag: FlinkOperationsReading | null
+  enabledMonitors: FlinkOpenAlertType[]
+  openAlerts: FlinkOpenAlert[]
+}
+
+export function getFlinkOperations(project: string, signal: AbortSignal) {
+  return get<FlinkOperationsSnapshot>(`${projectBase(project)}/operations`, undefined, { signal })
 }
 
 export function validateFlinkSql(project: string, id: string, version: number) {

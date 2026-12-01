@@ -156,6 +156,13 @@ class ReconciliationTest(unittest.TestCase):
 
 
 class CdcRoutingTest(unittest.TestCase):
+    def test_load_cannot_write_to_an_existing_reconciliation_project(self):
+        with patch("verify.run") as command, patch.object(sys, "stderr", io.StringIO()):
+            with self.assertRaises(SystemExit) as error:
+                main(["--load", "--reconcile-project", "existing"])
+        self.assertEqual(error.exception.code, 2)
+        command.assert_not_called()
+
     def test_snapshot_create_and_refund_binlog_use_the_same_key_contract(self):
         source = {"db": "orders_source", "table": "order_refunds"}
         image = {"refund_id": 101, "order_id": 103}

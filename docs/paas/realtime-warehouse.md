@@ -55,6 +55,16 @@ python3 examples/realtime-orders/verify.py --multi-table
 
 恢复用例在 TaskManager 停止时分别提交订单和退款变更，核对 CDC、订单数仓和退款明细三个作业的已恢复检查点，再逐键比较源表和目标。最后删除退款契约中的 `reason` 并更新一笔退款。Flink CDC 3.6.0 在处理这笔更新时因旧投影而进入重试。脚本核对 MySQL 列元数据、Flink 异常以及前后的 Kafka 偏移和下游结果，输出 `CDC_SCHEMA_CHANGE_BLOCKED`。样例 JSON 包含作业 ID、源表、列、操作和引擎证据。平台告警接入及其他 DDL 类型属于后续生产验证。 [Flink CDC 结构演进](https://nightlies.apache.org/flink/flink-cdc-docs-release-3.6/docs/core-concept/schema-evolution/)
 
+### 持续负载与恢复
+
+```bash
+python3 examples/realtime-orders/verify.py --load
+```
+
+脚本启动独立的双表环境。以第一批开始时间为基准，每隔 5 秒发起一批写入，共 16 批。每批在同一事务插入 500 笔支付订单和 500 笔退款，提交后采集槽位占用，以及这批和之前各批中尚未写入明细表的订单和退款数量。报告记录每批完成提交距首批开始的时间，以及开始写入相对计划的偏差。
+
+写入结束后逐键核对 DWD、DWS、ADS 和退款明细，并记录三个作业的检查点状态字节数。随后停止 TaskManager，再写入 500 笔订单和退款，启动后核对三个作业的已恢复检查点与下游结果。末行 JSON 的 `drain_seconds` 从最后一批完成提交到对账结束计时，`restart_to_reconciliation_seconds` 从发起启动 TaskManager 到恢复及对账完成计时。
+
 ### 实时订单口径
 
 - 以 `paid_epoch_ms`（UTC 毫秒）记录支付业务事件时间，统一按 Asia/Shanghai 切业务日和分钟。金额全程用整数分累加，避免浮点对账误差。
