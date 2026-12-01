@@ -1,0 +1,29 @@
+source:
+  type: mysql
+  hostname: mysql
+  port: 3306
+  username: cdc_reader
+  password: local-orders-cdc
+  tables: orders_source.orders, orders_source.order_refunds
+  server-id: 7120-7124
+  server-time-zone: UTC
+  scan.startup.mode: initial
+  jdbc.properties.allowPublicKeyRetrieval: "true"
+
+transform:
+  - source-table: orders_source.orders
+    projection: order_id, region, amount_cents, status, paid_epoch_ms, change_version
+  - source-table: orders_source.order_refunds
+    projection: refund_id, order_id, amount_cents, reason, change_version
+
+sink:
+  type: kafka
+  properties.bootstrap.servers: kafka:9092
+  sink.tableId-to-topic.mapping: "orders_source.orders:orders.ods.v1;orders_source.order_refunds:order-refunds.ods.v1"
+  key.format: json
+  value.format: debezium-json
+
+pipeline:
+  name: Orders and refunds MySQL CDC
+  parallelism: 1
+  schema.change.behavior: exception

@@ -25,6 +25,7 @@ x-flink: &flink
       heartbeat.interval: 2000
   volumes:
     - ./orders-cdc.yaml:/lab/orders-cdc.yaml:ro
+    - ./orders-multitable-cdc.yaml:/lab/orders-multitable-cdc.yaml:ro
     - ./window-events.csv:/lab/window-events.csv:ro
     - ${DK_CDC_CACHE:?Run prepare.sh and set DK_CDC_CACHE}/cdc:/cdc
     - ${DK_CDC_CACHE}/sql/kafka.jar:/opt/flink/lib/lab-kafka.jar:ro

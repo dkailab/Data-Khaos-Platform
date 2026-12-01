@@ -6,7 +6,7 @@ import unittest
 from datetime import date
 from unittest.mock import Mock, patch
 
-from verify import Lab, business_day_bounds, main, wait_for
+from verify import Lab, assert_route, business_day_bounds, cdc_schema_rejection, main, wait_for
 
 
 class ReconciliationTest(unittest.TestCase):
@@ -153,6 +153,45 @@ class ReconciliationTest(unittest.TestCase):
                 self.lab.reconcile_batch(publish=True)
         self.assertEqual(len(self.statements), 2)
         self.assertIn("DROP TABLE IF EXISTS", self.statements[-1])
+
+
+class CdcRoutingTest(unittest.TestCase):
+    def test_snapshot_create_and_refund_binlog_use_the_same_key_contract(self):
+        source = {"db": "orders_source", "table": "order_refunds"}
+        image = {"refund_id": 101, "order_id": 103}
+        key = {"TableId": "orders_source.order_refunds", "refund_id": 101}
+        records = [(key.copy(), {"op": "c", "source": source, "after": image}),
+                   (key.copy(), {"op": "d", "source": source, "after": None, "before": image})]
+        expected = [("r", 101), ("d", 101)]
+        assert_route(records, "order_refunds", "refund_id", expected)
+        with self.assertRaisesRegex(RuntimeError, "Invalid CDC route or key"):
+            assert_route(records, "orders", "order_id", expected)
+        records[1][0]["TableId"] = "orders_source.orders"
+        with self.assertRaisesRegex(RuntimeError, "Invalid CDC route or key"):
+            assert_route(records, "order_refunds", "refund_id", expected)
+        records[1][0]["TableId"] = key["TableId"]
+        records[1][0]["refund_id"] = 103
+        with self.assertRaisesRegex(RuntimeError, "Invalid CDC route or key"):
+            assert_route(records, "order_refunds", "refund_id", expected)
+
+    def test_alert_matches_the_exact_dropped_column(self):
+        error = "Unexpected schema change DropColumnEvent{tableId=orders_source.order_refunds, droppedColumnNames=[reason]}"
+        self.assertEqual(cdc_schema_rejection({"root-exception": error}), "drop_column_event")
+        self.assertIsNone(cdc_schema_rejection({"root-exception": error.replace("[reason]", "[review_note]")}))
+        self.assertIsNone(cdc_schema_rejection({"root-exception": "TaskManager disconnected"}))
+
+    def test_alert_matches_the_observed_refund_projection_failure(self):
+        error = """org.apache.flink.cdc.runtime.operators.transform.exceptions.TransformException: Failed to post-transform with
+            DataChangeEvent{tableId=orders_source.order_refunds, before=..., after=..., op=UPDATE, meta=()}
+            from schema
+                columns={`refund_id` BIGINT NOT NULL,`reason` VARCHAR(32) NOT NULL}
+            Caused by: java.lang.IndexOutOfBoundsException
+                at org.apache.flink.cdc.runtime.operators.transform.PostTransformOperator.transformRecord(PostTransformOperator.java:394)
+        """
+        details = {"root-exception": None, "exceptionHistory": {"entries": [{"stacktrace": error}]}}
+        self.assertEqual(cdc_schema_rejection(details), "post_transform_failure")
+        self.assertIsNone(cdc_schema_rejection({"root-exception": error.replace("tableId=orders_source.order_refunds",
+                                                                            "tableId=orders_source.orders")}))
 
 
 if __name__ == "__main__":

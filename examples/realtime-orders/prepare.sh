@@ -10,10 +10,10 @@ archive_site=https://archive.apache.org/dist/flink/flink-cdc-3.6.0
 archive=flink-cdc-3.6.0-1.20-bin.tar.gz
 
 download() {
-  local url=$1 dest=$2 bits=$3 expected actual tmp
+  local url=$1 dest=$2 bits=$3 timeout=${4:-300} expected actual tmp
   if [[ -s "$dest" ]]; then return; fi
   tmp=$(mktemp "$dest.XXXXXX")
-  if ! curl -fsSL --max-time 300 --retry 2 "$url" -o "$tmp" ||
+  if ! curl -fsSL --max-time "$timeout" --retry 2 "$url" -o "$tmp" ||
      ! expected=$(curl -fsSL --max-time 45 --retry 2 "$url.sha$bits" | awk 'NR==1 {for(i=1;i<=NF;i++) if ($i ~ /^[a-fA-F0-9]+$/ && length($i) == n) {print tolower($i); exit}}' n=$((bits == 1 ? 40 : bits / 4))); then
     rm -f "$tmp"
     return 1
@@ -29,7 +29,8 @@ download() {
 }
 
 if [[ ! -r "$cache/cdc/bin/flink-cdc.sh" ]]; then
-  download "$cdn/$archive" "$cache/$archive" 512 || download "$archive_site/$archive" "$cache/$archive" 512
+  download "$cdn/$archive" "$cache/$archive" 512 720 ||
+      download "$archive_site/$archive" "$cache/$archive" 512 720
   staging=$(mktemp -d "$cache/cdc.XXXXXX")
   tar -xzf "$cache/$archive" -C "$staging" --strip-components=1
   chmod 0755 "$staging"

@@ -16,6 +16,8 @@ from zoneinfo import ZoneInfo
 
 LAB = Path(__file__).resolve().parent
 TOPIC = "orders.ods.v1"
+REFUNDS_TOPIC = "order-refunds.ods.v1"
+REFUND_COLUMNS = "refund_id,order_id,amount_cents,reason,change_version"
 FLINK_SUBMIT_TIMEOUT = 360
 
 
@@ -100,25 +102,34 @@ class Lab:
         with urllib.request.urlopen(self.rest_url + path, timeout=5) as response:
             return json.load(response)
 
-    def setup(self):
+    def setup(self, *, multi_table=False):
         self.compose("up", "-d", "--no-build", timeout=400)
         # The entrypoint's temporary server does not expose TCP during initialization.
         wait_for("MySQL schema and fixture",
                  lambda: self.mysql("SELECT COUNT(*) FROM orders_source.orders;") == "3", seconds=300)
-        wait_for("Kafka broker", lambda: self.kafka("topics", "--create", "--if-not-exists",
-                                                   "--topic", TOPIC, "--partitions", "1",
-                                                   "--replication-factor", "1",
-                                                   "--config", "cleanup.policy=delete") is not None, seconds=250)
+        topics = (TOPIC, REFUNDS_TOPIC) if multi_table else (TOPIC,)
+        for topic in topics:
+            wait_for(f"Kafka topic {topic}", lambda: self.kafka("topics", "--create", "--if-not-exists",
+                                                               "--topic", topic, "--partitions", "1",
+                                                               "--replication-factor", "1",
+                                                               "--config", "cleanup.policy=delete") is not None, seconds=250)
         self.rest_url = "http://" + self.compose("port", "jobmanager", "8081")
-        wait_for("Flink task slots", lambda: self.rest("/overview")["slots-total"] >= 2)
+        slots_needed = 3 if multi_table else 2
+        wait_for("Flink task slots", lambda: self.rest("/overview")["slots-total"] >= slots_needed)
 
-    def submit(self):
+    def submit(self, *, multi_table=False):
+        definition = "orders-multitable-cdc.yaml" if multi_table else "orders-cdc.yaml"
+        cdc_name = "Orders and refunds MySQL CDC" if multi_table else "Orders MySQL CDC"
         self.compose("exec", "-T", "jobmanager", "env", "FLINK_HOME=/opt/flink", "bash",
-                     "/cdc/bin/flink-cdc.sh", "/lab/orders-cdc.yaml", timeout=FLINK_SUBMIT_TIMEOUT)
-        cdc = self.job("Orders MySQL CDC")
+                     "/cdc/bin/flink-cdc.sh", f"/lab/{definition}", timeout=FLINK_SUBMIT_TIMEOUT)
+        cdc = self.job(cdc_name)
         self.submit_sql("warehouse.sql")
         warehouse = self.job("Orders realtime warehouse")
-        return [cdc, warehouse]
+        jobs = [cdc, warehouse]
+        if multi_table:
+            self.submit_sql("refunds.sql")
+            jobs.append(self.job("Orders refund details"))
+        return jobs
 
     def submit_sql(self, filename, *, run_id=None):
         script = (LAB / filename).read_text(encoding="utf-8")
@@ -319,20 +330,34 @@ class Lab:
             raise RuntimeError(f"{label}: no event progress rows, job advance signal missing")
         print(f"PASS {label}: observed_at and progress signals verified", flush=True)
 
-    def records(self, count):
-        output = self.kafka("console-consumer", "--topic", TOPIC, "--partition", "0", "--offset", "earliest",
+    def records(self, count, *, topic=TOPIC):
+        output = self.kafka("console-consumer", "--topic", topic, "--partition", "0", "--offset", "earliest",
                             "--max-messages", str(count), "--timeout-ms", "12000", "--property", "print.key=true",
                             "--consumer-property", "isolation.level=read_committed")
         records = [(json.loads(key), json.loads(value)) for key, value in
                    (line.split("\t", 1) for line in output.splitlines() if "\t" in line)]
         if len(records) != count:
-            raise RuntimeError(f"Expected {count} ODS records, got {len(records)}")
+            raise RuntimeError(f"{topic}: expected {count} ODS records, got {len(records)}")
         return records
 
     def checkpoint(self, job, kind):
         return self.rest(f"/jobs/{job}/checkpoints")["latest"][kind]
 
     def recover(self, jobs):
+        restored = self.restart_taskmanager(jobs, """
+            UPDATE orders_source.orders SET status='PAID',amount_cents=8000,change_version=3 WHERE order_id=102;
+            UPDATE orders_source.orders
+              SET region='east',amount_cents=25000,change_version=2,
+                  paid_epoch_ms=UNIX_TIMESTAMP('2026-11-16 16:03:10')*1000
+              WHERE order_id=104;
+            INSERT INTO orders_source.orders VALUES
+              (105,'north',7200,'PAID',UNIX_TIMESTAMP('2026-11-17 16:00:30')*1000,1);
+        """)
+        self.assert_current("changes committed while TaskManager was stopped")
+        self.assert_freshness("after checkpoint restore")
+        print("PASS checkpoint restore for both jobs:", restored, flush=True)
+
+    def restart_taskmanager(self, jobs, pending_sql):
         baseline = [wait_for("completed checkpoint", lambda: self.checkpoint(job, "completed"))["id"] for job in jobs]
         for job, checkpoint_id in zip(jobs, baseline):
             # Leave time for any checkpoint already in progress when the outputs reconciled.
@@ -340,22 +365,144 @@ class Lab:
                      lambda: self.checkpoint(job, "completed")["id"] >= checkpoint_id + 2)
         self.compose("stop", "-t", "2", "taskmanager")
         try:
-            self.mysql("""
-                UPDATE orders_source.orders SET status='PAID',amount_cents=8000,change_version=3 WHERE order_id=102;
-                UPDATE orders_source.orders
-                  SET region='east',amount_cents=25000,change_version=2,
-                      paid_epoch_ms=UNIX_TIMESTAMP('2026-11-16 16:03:10')*1000
-                  WHERE order_id=104;
-                INSERT INTO orders_source.orders VALUES
-                  (105,'north',7200,'PAID',UNIX_TIMESTAMP('2026-11-17 16:00:30')*1000,1);
-            """)
+            self.mysql(pending_sql)
             wait_for("Flink noticed worker loss", lambda: self.rest("/overview")["taskmanagers"] == 0, seconds=40)
         finally:
             self.compose("start", "taskmanager")
-        restored = [wait_for("restored checkpoint", lambda: self.checkpoint(job, "restored")) for job in jobs]
-        self.assert_current("changes committed while TaskManager was stopped")
-        self.assert_freshness("after checkpoint restore")
-        print("PASS checkpoint restore for both jobs:", [item["id"] for item in restored], flush=True)
+
+        def restored_checkpoint(job, checkpoint_id):
+            restored = self.checkpoint(job, "restored")
+            return restored if restored and restored["id"] >= checkpoint_id + 2 else None
+
+        return [wait_for("restored checkpoint", lambda: restored_checkpoint(job, checkpoint_id))["id"]
+                for job, checkpoint_id in zip(jobs, baseline)]
+
+    def assert_refunds(self, label):
+        expected = self.result(f"SELECT {REFUND_COLUMNS} FROM orders_source.order_refunds ORDER BY refund_id;")
+
+        def matches():
+            actual = self.result(f"SELECT {REFUND_COLUMNS} FROM orders_serving.dwd_order_refunds ORDER BY refund_id;")
+            if actual != expected:
+                raise ValueError(f"Refund DWD: expected {expected}, got {actual}")
+            return True
+
+        wait_for(f"{label} refund DWD reconciles", matches)
+        print(f"PASS {label}: refund DWD matches {len(expected)} source keys", flush=True)
+
+    def published_rows(self):
+        return self.mysql(f"""
+            SELECT 'orders',order_id,region,amount_cents,change_version
+            FROM orders_serving.dwd_paid_orders ORDER BY order_id;
+            SELECT 'refunds',{REFUND_COLUMNS} FROM orders_serving.dwd_order_refunds ORDER BY refund_id;
+            SELECT 'dws',biz_date,minute_start,region,paid_order_count,gmv_cents
+            FROM orders_serving.dws_region_minute ORDER BY 2,3,4;
+            SELECT 'ads',biz_date,region,paid_order_count,gmv_cents
+            FROM orders_serving.ads_region_day ORDER BY 2,3;
+        """)
+
+    def verify_multitable(self, jobs):
+        self.assert_current("multi-table snapshot")
+        self.assert_refunds("multi-table snapshot")
+        self.mysql("""
+            UPDATE orders_source.orders SET amount_cents=11000,change_version=2 WHERE order_id=101;
+            UPDATE orders_source.order_refunds SET amount_cents=1200,change_version=2 WHERE refund_id=101;
+            DELETE FROM orders_source.order_refunds WHERE refund_id=201;
+            INSERT INTO orders_source.order_refunds VALUES (202,103,500,'partial',1);
+        """)
+        self.assert_current("independent order and refund routes")
+        self.assert_refunds("independent order and refund routes")
+
+        self.mysql("""
+            ALTER TABLE orders_source.order_refunds ADD COLUMN review_note VARCHAR(64) NULL AFTER order_id;
+            UPDATE orders_source.order_refunds SET review_note='checked',amount_cents=1300,change_version=3
+            WHERE refund_id=101;
+        """)
+        self.assert_refunds("nullable unprojected column")
+        print("PASS compatible add-column: existing refund projection kept consuming", flush=True)
+
+        restored = self.restart_taskmanager(jobs, """
+            UPDATE orders_source.orders SET amount_cents=12500,change_version=3 WHERE order_id=101;
+            UPDATE orders_source.order_refunds SET amount_cents=1500,change_version=4 WHERE refund_id=101;
+            INSERT INTO orders_source.order_refunds (refund_id,order_id,amount_cents,reason,change_version)
+            VALUES (203,102,100,'partial',1);
+        """)
+        self.assert_current("multi-table checkpoint restore")
+        self.assert_refunds("multi-table checkpoint restore")
+        orders = self.records(5)
+        refunds = self.records(8, topic=REFUNDS_TOPIC)
+        assert_route(orders, "orders", "order_id", [
+            ("r", 101), ("r", 102), ("r", 103), ("u", 101), ("u", 101)])
+        assert_route(refunds, "order_refunds", "refund_id", [
+            ("r", 101), ("r", 201), ("u", 101), ("d", 201), ("c", 202), ("u", 101), ("u", 101), ("c", 203)])
+        if any("review_note" in image for _, event in refunds
+               for image in (event.get("before"), event.get("after")) if image is not None):
+            raise RuntimeError("The added source column changed the published refund schema")
+        print("PASS topic routing, keys and projected schema after restoring checkpoints:", restored, flush=True)
+
+        published = self.published_rows()
+        offsets = [self.kafka("get-offsets", "--topic", topic) for topic in (TOPIC, REFUNDS_TOPIC)]
+        cdc = jobs[0]
+        exceptions_path = f"/jobs/{cdc}/exceptions"
+        if cdc_schema_rejection(self.rest(exceptions_path)):
+            raise RuntimeError("Flink reported refund schema rejection before the fixture dropped reason")
+        self.mysql("""
+            ALTER TABLE orders_source.order_refunds DROP COLUMN reason;
+            UPDATE orders_source.order_refunds SET amount_cents=9999,change_version=5 WHERE refund_id=101;
+        """)
+        if self.mysql("""
+            SELECT COUNT(*) FROM information_schema.columns
+            WHERE table_schema='orders_source' AND table_name='order_refunds' AND column_name='reason';
+        """) != "0":
+            raise RuntimeError("MySQL still exposes the reason column after the fixture dropped it")
+        evidence = wait_for("Flink blocked updates with a missing projected column",
+                            lambda: cdc_schema_rejection(self.rest(exceptions_path)))
+        if offsets != [self.kafka("get-offsets", "--topic", topic) for topic in (TOPIC, REFUNDS_TOPIC)]:
+            raise RuntimeError("A blocked schema change advanced a downstream topic")
+        if self.published_rows() != published:
+            raise RuntimeError("A blocked schema change modified published rows")
+        print(json.dumps({"code": "CDC_SCHEMA_CHANGE_BLOCKED", "job_id": cdc,
+                          "source_table": "orders_source.order_refunds", "column": "reason",
+                          "operation": "drop.column", "flink_evidence": evidence}), flush=True)
+        print("PASS breaking change blocked: Kafka offsets and both published projections unchanged", flush=True)
+
+
+def assert_route(records, table, key_field, expected):
+    actual = []
+    table_id = f"orders_source.{table}"
+    for key, event in records:
+        image = event["after"] or event["before"]
+        source = event["source"]
+        if (source["db"] != "orders_source" or source["table"] != table
+                or key != {"TableId": table_id, key_field: image[key_field]}):
+            raise RuntimeError(f"Invalid CDC route or key for {table}: {key}, {source}")
+        actual.append((event["op"], key[key_field]))
+    # Parallel snapshot splits may finish in either order. Binlog events retain their order.
+    snapshot = sum(operation == "r" for operation, _ in expected)
+    # The CDC pipeline Kafka sink can serialize snapshot inserts as Debezium create events.
+    initial = [("r" if operation == "c" else operation, key) for operation, key in actual[:snapshot]]
+    if sorted(initial) != sorted(expected[:snapshot]) or actual[snapshot:] != expected[snapshot:]:
+        raise RuntimeError(f"{table}: expected ODS operations {expected}, got {actual}")
+
+
+def cdc_schema_rejection(details):
+    errors = [details.get("root-exception", "")]
+    errors.extend(entry.get("stacktrace", "") for entry in
+                  details.get("exceptionHistory", {}).get("entries", []))
+    drop_event = "DropColumnEvent{tableId=orders_source.order_refunds, droppedColumnNames=[reason]}"
+    # Flink CDC 3.6.0 can fail on the first update read with the old projection after the drop.
+    projection_failure = (
+        "TransformException: Failed to post-transform with",
+        "DataChangeEvent{tableId=orders_source.order_refunds,",
+        "`reason` VARCHAR(32)",
+        "Caused by: java.lang.IndexOutOfBoundsException",
+        "PostTransformOperator.transformRecord",
+    )
+    for error in filter(None, errors):
+        if drop_event in error:
+            return "drop_column_event"
+        if all(fragment in error for fragment in projection_failure):
+            return "post_transform_failure"
+    return None
 
 
 def parse_business_day(value):
@@ -371,8 +518,11 @@ def parse_business_day(value):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--keep", action="store_true", help="Leave the example project running for inspection")
-    parser.add_argument("--smoke", action="store_true",
-                        help="Verify snapshot and incremental CDC against DWD, DWS and ADS only")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--smoke", action="store_true",
+                      help="Verify snapshot and incremental CDC against DWD, DWS and ADS only")
+    mode.add_argument("--multi-table", action="store_true",
+                      help="Verify two CDC routes, schema evolution and checkpoint recovery")
     parser.add_argument("--reconcile-project", help="Compare ADS tables in an existing Compose example project")
     parser.add_argument("--biz-date", type=parse_business_day, help="Business date to compare (YYYY-MM-DD)")
     parser.add_argument("--recompute", action="store_true", help="Run fresh bounded Flink reconciliation for --biz-date")
@@ -380,8 +530,8 @@ def main(argv=None):
     if args.recompute and not (args.reconcile_project and args.biz_date):
         parser.error("--recompute requires --reconcile-project and --biz-date")
     if args.reconcile_project:
-        if args.keep or args.smoke:
-            parser.error("--keep and --smoke apply only when starting the example project")
+        if args.keep or args.smoke or args.multi_table:
+            parser.error("--keep, --smoke and --multi-table apply only when starting the example project")
         # Compose resolves the mount paths even for exec into a running container.
         if not os.environ.get("DK_CDC_CACHE"):
             os.environ["DK_CDC_CACHE"] = str(Path(tempfile.gettempdir()) / "data-khaos-cdc-3.6.0")
@@ -400,7 +550,12 @@ def main(argv=None):
     lab = Lab(project)
     print(f"Compose project {project}; cache {os.environ['DK_CDC_CACHE']}", flush=True)
     try:
-        lab.setup()
+        lab.setup(multi_table=args.multi_table)
+        if args.multi_table:
+            jobs = lab.submit(multi_table=True)
+            print(f"Flink REST {lab.rest_url}   jobs {' '.join(jobs)}", flush=True)
+            lab.verify_multitable(jobs)
+            return
         if not args.smoke:
             # Run the independent window fixture before the long-running jobs share the TaskManager.
             lab.verify_windows()

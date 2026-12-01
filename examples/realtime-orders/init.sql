@@ -24,6 +24,21 @@ INSERT INTO orders_source.orders VALUES
   (102,'east', 6500,'PAID',UNIX_TIMESTAMP('2026-11-16 16:01:25')*1000,1),
   (103,'west',12500,'PAID',UNIX_TIMESTAMP('2026-11-16 16:02:02')*1000,1);
 
+CREATE TABLE orders_source.order_refunds (
+  refund_id BIGINT NOT NULL PRIMARY KEY,
+  order_id BIGINT NOT NULL,
+  amount_cents BIGINT NOT NULL,
+  reason VARCHAR(32) NOT NULL,
+  change_version BIGINT NOT NULL,
+  CHECK (amount_cents >= 0),
+  CHECK (change_version > 0)
+) ENGINE=InnoDB;
+
+INSERT INTO orders_source.order_refunds (refund_id,order_id,amount_cents,reason,change_version)
+VALUES (101,101,1000,'partial',1),(201,102,6500,'cancelled',1);
+
+CREATE TABLE orders_serving.dwd_order_refunds LIKE orders_source.order_refunds;
+
 CREATE TABLE orders_serving.dwd_paid_orders (
   order_id BIGINT NOT NULL PRIMARY KEY,
   biz_date DATE NOT NULL,
