@@ -4,7 +4,7 @@ name: data-khaos
 # Data Khaos - 一键启动编排（开发环境）
 #
 #   基础设施：MySQL 8、Redis 7、Nacos（standalone）
-#   业务服务：网关 + 11 个微服务，共 12 个应用容器
+#   应用：网关 + 13 个业务服务
 #
 #   启动：  cd docker && docker compose up -d --build
 #   停止：  docker compose down
@@ -97,8 +97,10 @@ services:
       - ../db/migrate-flink-lineage.sql:/docker-entrypoint-initdb.d/39-flink-lineage.sql:ro
       - ../db/migrate-pipeline-count-metric.sql:/docker-entrypoint-initdb.d/40-pipeline-count-metric.sql:ro
       - ../db/migrate-workflow-dolphinscheduler.sql:/docker-entrypoint-initdb.d/41-workflow-dolphinscheduler.sql:ro
+      - ../db/migrate-flink-submission-recovery.sql:/docker-entrypoint-initdb.d/42-flink-submission-recovery.sql:ro
+      - ../db/migrate-flink-run-lineage.sql:/docker-entrypoint-initdb.d/43-flink-run-lineage.sql:ro
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p$$MYSQL_ROOT_PASSWORD"]
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysql --connect-timeout=3 -h 127.0.0.1 -uroot data_khaos -e 'SELECT 1' >/dev/null"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -245,7 +247,7 @@ services:
     environment:
       <<: *app-env
       # 发布审批门禁：true 时发布必须存在绑定当前 revision 的已通过审批；默认关闭保持存量流程
-      DATA_KHAOS_WAREHOUSE_APPROVAL_REQUIRED: "false"
+      DATA_KHAOS_WAREHOUSE_APPROVAL_REQUIRED: "${DATA_KHAOS_WAREHOUSE_APPROVAL_REQUIRED:-false}"
 
   # ---------- 可视化引擎 ----------
   visual:
@@ -329,6 +331,7 @@ services:
       WORKFLOW_DOLPHINSCHEDULER_NODE_CODE: ${WORKFLOW_DOLPHINSCHEDULER_NODE_CODE:-}
       WORKFLOW_DOLPHINSCHEDULER_PROJECT_CODE: ${WORKFLOW_DOLPHINSCHEDULER_PROJECT_CODE:-0}
       WORKFLOW_DOLPHINSCHEDULER_DEFINITION_CODE: ${WORKFLOW_DOLPHINSCHEDULER_DEFINITION_CODE:-0}
+      WORKFLOW_DOLPHINSCHEDULER_DEFINITION_VERSION: ${WORKFLOW_DOLPHINSCHEDULER_DEFINITION_VERSION:-0}
       FLINK_RUN_PROJECT_ID: ${FLINK_RUN_PROJECT_ID:-}
       FLINK_RUN_SQL_GATEWAY: ${FLINK_RUN_SQL_GATEWAY:-}
       FLINK_RUN_JOBMANAGER: ${FLINK_RUN_JOBMANAGER:-}

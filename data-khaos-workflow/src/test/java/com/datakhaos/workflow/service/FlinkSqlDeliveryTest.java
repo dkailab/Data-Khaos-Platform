@@ -7,6 +7,7 @@ import com.datakhaos.common.model.ResultCode;
 import com.datakhaos.common.security.AuthUser;
 import com.datakhaos.common.security.MetadataHolder;
 import com.datakhaos.workflow.entity.FlinkAsset;
+import com.datakhaos.workflow.entity.FlinkDeployment;
 import com.datakhaos.workflow.entity.FlinkDeployment.State;
 import com.datakhaos.workflow.flink.FlinkDefinition;
 import com.datakhaos.workflow.flink.FlinkRunView;
@@ -68,6 +69,8 @@ class FlinkSqlDeliveryTest {
                 if (!statement.isBlank()) jdbc.execute(statement);
             }
         }
+        jdbc.execute("ALTER TABLE flink_deployment ADD COLUMN gateway_session_handle CHAR(36)");
+        jdbc.execute("ALTER TABLE flink_deployment ADD COLUMN gateway_operation_handle CHAR(36)");
         var config = new MybatisConfiguration();
         config.setEnvironment(new Environment("flink", new SpringManagedTransactionFactory(), database));
         config.addMapper(FlinkAssetMapper.class);
@@ -95,8 +98,11 @@ class FlinkSqlDeliveryTest {
             @Override public void awaitInsertPlan(String session, String insert, long deadline) {
                 if (insert.contains("missing_column")) throw new RuntimeFailure("Flink 无法生成 INSERT 执行计划", true);
             }
-            @Override public Optional<String> insert(String session, String insert, long deadline) {
+            @Override public String submitInsert(String session, String insert, long deadline) {
                 inserts.incrementAndGet();
+                return "operation";
+            }
+            @Override public Optional<String> awaitJobId(String session, String operation, long deadline) {
                 return Optional.of("a".repeat(32));
             }
             @Override public boolean readyToStop(String id) { return false; }
@@ -128,6 +134,74 @@ class FlinkSqlDeliveryTest {
                 () -> service.stopWithSavepoint(PROJECT, asset.assetId(), submitted.id()));
         assertEquals(409, notReady.getCode());
         assertEquals(State.SUBMITTED, runs.selectById(submitted.id()).getState());
+    }
+
+    @Test
+    void recoversOriginalSqlSubmissionReceiptWithoutDispatchingAgain() {
+        String gatewaySession = "55789b76-6383-4dc2-bd77-78a67ebae73c";
+        String gatewayOperation = "aa43f536-2663-4bf5-a803-b9c35e752951";
+        String originalJob = "b".repeat(32);
+        var dispatches = new AtomicInteger();
+        var receiptReads = new AtomicInteger();
+        var overviewReads = new AtomicInteger();
+        var jobReads = new AtomicInteger();
+        var closed = new AtomicInteger();
+        var runtime = new FlinkRuntimeClient(json, PROJECT, "http://localhost:8083", "http://localhost:8081", "") {
+            @Override public String open(String name, String recovery) { return gatewaySession; }
+            @Override public void awaitSetup(String session, String statement, long deadline) { }
+            @Override public void awaitInsertPlan(String session, String insert, long deadline) { }
+            @Override public String submitInsert(String session, String insert, long deadline) {
+                dispatches.incrementAndGet();
+                return gatewayOperation;
+            }
+            @Override public Optional<String> awaitJobId(String session, String operation, long deadline) {
+                FlinkDeployment saved = runs.selectOne(null);
+                assertEquals(State.SUBMITTING, saved.getState());
+                assertEquals(session, saved.getGatewaySessionHandle());
+                assertEquals(operation, saved.getGatewayOperationHandle());
+                throw new RuntimeFailure("Flink Gateway read timed out");
+            }
+            @Override public Optional<String> submittedJobId(String session, String operation) {
+                assertEquals(gatewaySession, session);
+                assertEquals(gatewayOperation, operation);
+                if (receiptReads.incrementAndGet() == 1) throw new RuntimeFailure("Flink Gateway unavailable");
+                return Optional.of(originalJob);
+            }
+            @Override public Optional<EngineJob> findByName(String name) {
+                overviewReads.incrementAndGet();
+                return Optional.empty();
+            }
+            @Override public EngineJob job(String id) {
+                assertEquals(originalJob, id);
+                if (jobReads.incrementAndGet() == 1) throw new RuntimeFailure("JobManager still catching up");
+                return new EngineJob(id, "FINISHED");
+            }
+            @Override public void close(String session) {
+                assertEquals(gatewaySession, session);
+                closed.incrementAndGet();
+            }
+        };
+        var service = service(runtime);
+        String asset = studio.create(PROJECT, FlinkAsset.Kind.JOB, "orders", "Orders", "Initial", definition(VALID_SQL)).assetId();
+        String request = key();
+        var waiting = service.submit(PROJECT, asset, 1, request);
+        assertEquals(State.RECONCILING, waiting.state());
+        assertEquals(waiting.id(), service.page(PROJECT, asset, 1, 10).activeRun().id());
+        assertEquals(waiting.id(), service.submit(PROJECT, asset, 1, request).id());
+        assertEquals(409, assertThrows(BusinessException.class, () -> service.submit(PROJECT, asset, 1, key())).getCode());
+        assertEquals(State.RECONCILING, service.refresh(PROJECT, asset, waiting.id()).state());
+        assertEquals(1, overviewReads.get());
+        assertEquals(0, closed.get());
+
+        var recovered = service.refresh(PROJECT, asset, waiting.id());
+        assertEquals(State.SUBMITTED, recovered.state());
+        assertEquals(originalJob, recovered.engineJobId());
+        assertNull(runs.selectById(waiting.id()).getGatewaySessionHandle());
+        assertNull(runs.selectById(waiting.id()).getGatewayOperationHandle());
+        assertEquals(1, closed.get());
+        assertEquals(State.FINISHED, service.refresh(PROJECT, asset, waiting.id()).state());
+        assertNull(service.page(PROJECT, asset, 1, 10).activeRun());
+        assertEquals(1, dispatches.get());
     }
 
     @Test

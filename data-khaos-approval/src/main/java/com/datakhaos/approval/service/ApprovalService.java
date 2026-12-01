@@ -4,6 +4,7 @@ import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.datakhaos.approval.api.model.ApprovalEvidenceDto;
+import com.datakhaos.approval.api.service.ApprovalApiClient;
 import com.datakhaos.approval.dto.ApplyRequest;
 import com.datakhaos.approval.entity.AppApply;
 import com.datakhaos.approval.entity.AppApprovalFlow;
@@ -36,6 +37,7 @@ public class ApprovalService {
     private final AppApprovalRecordMapper recordMapper;
     private final AppApprovalFlowMapper flowMapper;
     private final PermissionApiClient permissionApiClient;
+    private final WarehouseApiApprovalAccess warehouseAccess;
 
     // ---------- 申请 ----------
 
@@ -56,6 +58,9 @@ public class ApprovalService {
         apply.setTargetName(request.getTargetName());
         apply.setReason(request.getReason());
         apply.setStatus(0);
+        if (isWarehouseApi(apply)) {
+            warehouseAccess.requireApplicant(apply, applicantId);
+        }
         applyMapper.insert(apply);
         return apply;
     }
@@ -93,7 +98,7 @@ public class ApprovalService {
 
     /** 申请详情（含审批记录） */
     public Map<String, Object> detail(String id) {
-        AppApply apply = getApply(id);
+        AppApply apply = getApply(id, false);
         List<AppApprovalRecord> records = recordMapper.selectList(
                 new LambdaQueryWrapper<AppApprovalRecord>()
                         .eq(AppApprovalRecord::getApplyId, id)
@@ -109,7 +114,11 @@ public class ApprovalService {
     /** 通过：写审批记录，状态置为通过，自动授权 */
     @Transactional(rollbackFor = Exception.class)
     public void approve(String id, String approverId, String comment) {
-        AppApply apply = getApply(id);
+        AppApply apply = getApply(id, true);
+        if (isWarehouseApi(apply)) {
+            warehouseAccess.requireApprover(apply, approverId);
+            warehouseAccess.requireCurrentDraft(apply);
+        }
         checkPending(apply);
         addRecord(id, approverId, 1, comment);
         apply.setStatus(1);
@@ -121,7 +130,10 @@ public class ApprovalService {
     /** 驳回 */
     @Transactional(rollbackFor = Exception.class)
     public void reject(String id, String approverId, String comment) {
-        AppApply apply = getApply(id);
+        AppApply apply = getApply(id, true);
+        if (isWarehouseApi(apply)) {
+            warehouseAccess.requireApprover(apply, approverId);
+        }
         checkPending(apply);
         addRecord(id, approverId, 2, comment);
         apply.setStatus(2);
@@ -135,7 +147,11 @@ public class ApprovalService {
         if (StrUtil.isBlank(toApproverId)) {
             throw new BusinessException("转交目标审批人不能为空");
         }
-        AppApply apply = getApply(id);
+        AppApply apply = getApply(id, true);
+        if (isWarehouseApi(apply)) {
+            warehouseAccess.requireApprover(apply, approverId);
+            warehouseAccess.requireTransferTarget(apply, toApproverId);
+        }
         checkPending(apply);
         addRecord(id, approverId, 3, comment);
         apply.setCurrentApprover(toApproverId);
@@ -145,7 +161,10 @@ public class ApprovalService {
     /** 申请人撤销 */
     @Transactional(rollbackFor = Exception.class)
     public void cancel(String id, String applicantId) {
-        AppApply apply = getApply(id);
+        AppApply apply = getApply(id, true);
+        if (isWarehouseApi(apply)) {
+            warehouseAccess.requireAuthenticated(applicantId);
+        }
         if (apply.getStatus() != 0) {
             throw new BusinessException("仅待审批状态可撤销");
         }
@@ -189,6 +208,10 @@ public class ApprovalService {
                 .eq(AppApprovalRecord::getAction, 1)
                 .orderByDesc(AppApprovalRecord::getCreateTime)
                 .last("LIMIT 1"));
+        if (isWarehouseApi(apply) && (record == null
+                || !warehouseAccess.isAuthorizedDecision(apply, record.getApproverId()))) {
+            return null;
+        }
         return new ApprovalEvidenceDto(apply.getId(), apply.getApplyType(), apply.getTargetId(),
                 apply.getTargetRevision(), apply.getApplicantId(),
                 record == null ? apply.getCurrentApprover() : record.getApproverId(),
@@ -233,12 +256,18 @@ public class ApprovalService {
         recordMapper.insert(record);
     }
 
-    private AppApply getApply(String id) {
-        AppApply apply = applyMapper.selectById(id);
+    private AppApply getApply(String id, boolean forUpdate) {
+        AppApply apply = forUpdate
+                ? applyMapper.selectOne(new LambdaQueryWrapper<AppApply>().eq(AppApply::getId, id).last("FOR UPDATE"))
+                : applyMapper.selectById(id);
         if (apply == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "申请单不存在: " + id);
         }
         return apply;
+    }
+
+    private static boolean isWarehouseApi(AppApply apply) {
+        return ApprovalApiClient.TYPE_WAREHOUSE_API.equals(apply.getApplyType());
     }
 
     private void checkPending(AppApply apply) {

@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 """Run the isolated MySQL–Kafka–Flink acceptance scenario."""
 import argparse
+from datetime import date, datetime, time as clock_time, timedelta, timezone
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
+import sys
+import tempfile
 import time
 import urllib.request
 import uuid
+from zoneinfo import ZoneInfo
 
 LAB = Path(__file__).resolve().parent
 TOPIC = "orders.ods.v1"
@@ -34,6 +39,43 @@ def wait_for(description, predicate, seconds=100):
     raise RuntimeError(f"Timed out: {description}. Last error: {last}")
 
 
+def business_day_bounds(business_day):
+    zone = ZoneInfo("Asia/Shanghai")
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    start = datetime.combine(business_day, clock_time.min, tzinfo=zone)
+    end = datetime.combine(business_day, clock_time.max, tzinfo=zone)
+    millisecond = timedelta(milliseconds=1)
+    return (start - epoch) // millisecond, (end - epoch) // millisecond
+
+
+def ads_differences(rows):
+    outputs = {"stream": {}, "batch": {}}
+    for row in rows:
+        source, biz_day, region, count, amount = json.loads(row)
+        outputs[source][(biz_day, region)] = {"paid_order_count": count, "gmv_cents": int(amount)}
+    stream, batch = outputs["stream"], outputs["batch"]
+    differences = []
+    for biz_day, region in sorted(stream.keys() | batch.keys()):
+        key = (biz_day, region)
+        actual, expected = stream.get(key), batch.get(key)
+        if actual == expected:
+            continue
+        if actual is None:
+            reason = "missing_stream"
+        elif expected is None:
+            reason = "missing_batch"
+        else:
+            reason = "value_mismatch"
+        differences.append({
+            "biz_date": biz_day,
+            "region": region,
+            "stream": actual,
+            "batch": expected,
+            "difference": reason,
+        })
+    return {"stream_keys": len(stream), "batch_keys": len(batch), "differences": differences}
+
+
 class Lab:
     def __init__(self, project):
         self.command = ["docker", "compose", "-p", project, "-f", str(LAB / "compose.yml")]
@@ -42,9 +84,12 @@ class Lab:
     def compose(self, *args, stdin=None, timeout=45):
         return run([*self.command, *args], stdin=stdin, timeout=timeout)
 
-    def mysql(self, sql):
+    def mysql(self, sql, *, raw=False):
+        flags = ["--raw"] if raw else []
         return self.compose("exec", "-T", "mysql", "sh", "-ec",
-                            'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysql --protocol=TCP -h127.0.0.1 --connect-timeout=5 -uroot -NB',
+                            'export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"; exec mysql --protocol=TCP -h127.0.0.1 '
+                            '--connect-timeout=5 --default-character-set=utf8mb4 -uroot -NB "$@"',
+                            "mysql", *flags,
                             stdin="SET time_zone = '+00:00';\n" + sql)
 
     def kafka(self, tool, *args, stdin=None):
@@ -75,8 +120,10 @@ class Lab:
         warehouse = self.job("Orders realtime warehouse")
         return [cdc, warehouse]
 
-    def submit_sql(self, filename):
+    def submit_sql(self, filename, *, run_id=None):
         script = (LAB / filename).read_text(encoding="utf-8")
+        if run_id:
+            script = script.replace("@@RUN_ID@@", run_id)
         shared = (LAB / "paid-order-views.sql").read_text(encoding="utf-8")
         script = script.replace("-- INCLUDE paid-order-views.sql", shared.rstrip())
         output = self.compose("exec", "-T", "jobmanager", "sh", "-ec",
@@ -87,24 +134,96 @@ class Lab:
             raise RuntimeError(f"{filename}: Flink SQL Client reported an error\n{tail}")
         return output
 
-    def reconcile_batch(self):
-        self.mysql("""
-            START TRANSACTION;
-            DELETE FROM orders_serving.batch_order_snapshot;
-            INSERT INTO orders_serving.batch_order_snapshot SELECT * FROM orders_source.orders;
-            DELETE FROM orders_serving.ads_region_day_batch;
-            COMMIT;
-        """)
-        self.submit_sql("batch-reconcile.sql")
-        wait_for("bounded Flink job finished", lambda: any(
-            job["name"] == "Orders bounded reconciliation" and job["state"] == "FINISHED"
-            for job in self.rest("/jobs/overview")["jobs"]))
-        columns = "biz_date,region,paid_order_count,gmv_cents"
-        stream = self.result(f"SELECT {columns} FROM orders_serving.ads_region_day ORDER BY 1,2;")
-        batch = self.result(f"SELECT {columns} FROM orders_serving.ads_region_day_batch ORDER BY 1,2;")
-        if not batch or stream != batch:
-            raise RuntimeError(f"Flink batch/stream mismatch: stream={stream}, batch={batch}")
-        print("PASS bounded Flink batch and streaming ADS match row by row", flush=True)
+    def reconcile_batch(self, business_day=None, *, publish=False):
+        if publish and business_day is not None:
+            raise ValueError("Publishing requires a full reconciliation")
+        run_id = uuid.uuid4().hex
+        snapshot = f"orders_serving.batch_snapshot_{run_id}"
+        batch = f"orders_serving.batch_ads_{run_id}"
+        where = ""
+        if business_day is not None:
+            start, end = business_day_bounds(business_day)
+            where = f"WHERE paid_epoch_ms BETWEEN {start} AND {end}"
+
+        if self.rest_url is None:
+            self.rest_url = "http://" + self.compose("port", "jobmanager", "8081")
+
+        try:
+            self.mysql(f"""
+                CREATE TABLE {snapshot} LIKE orders_source.orders;
+                CREATE TABLE {batch} LIKE orders_serving.ads_region_day_batch;
+                INSERT INTO {snapshot} SELECT * FROM orders_source.orders {where};
+            """)
+            self.submit_sql("batch-reconcile.sql", run_id=run_id)
+            job_name = f"Orders bounded reconciliation {run_id}"
+            terminal_states = {"FINISHED", "FAILED", "CANCELED"}
+            job = wait_for(f"{job_name} terminal state", lambda: next((
+                job for job in self.rest("/jobs/overview")["jobs"]
+                if job["name"] == job_name and job["state"] in terminal_states
+            ), None))
+            if job["state"] != "FINISHED":
+                raise RuntimeError(f"{job_name}: {job['state']}")
+            report = self.ads_report(business_day, run_id=run_id)
+            if publish:
+                if not report["batch_keys"] or report["differences"]:
+                    raise RuntimeError(f"Flink batch/stream mismatch: {json.dumps(report, ensure_ascii=False)}")
+                self.mysql(f"""
+                    START TRANSACTION;
+                    DELETE FROM orders_serving.ads_region_day_batch;
+                    INSERT INTO orders_serving.ads_region_day_batch
+                      (biz_date, region, paid_order_count, gmv_cents, observed_at)
+                    SELECT biz_date, region, paid_order_count, gmv_cents, observed_at FROM {batch};
+                    COMMIT;
+                """)
+            return report
+        finally:
+            original_error = sys.exc_info()[1]
+            try:
+                self.mysql(f"DROP TABLE IF EXISTS {batch}, {snapshot};")
+            except (OSError, RuntimeError, subprocess.SubprocessError) as cleanup_error:
+                if original_error is None:
+                    raise
+                print(f"Batch staging cleanup failed: {cleanup_error}", file=sys.stderr)
+
+    def ads_report(self, business_day=None, *, run_id=None):
+        where = f"WHERE biz_date = '{business_day.isoformat()}'" if business_day else ""
+        batch = f"batch_ads_{run_id}" if run_id else "ads_region_day_batch"
+        columns = "biz_date,region,paid_order_count,CAST(gmv_cents AS CHAR)"
+        rows = self.mysql(f"""
+            SELECT JSON_ARRAY('stream',{columns}) FROM orders_serving.ads_region_day {where}
+            UNION ALL
+            SELECT JSON_ARRAY('batch',{columns}) FROM orders_serving.{batch} {where};
+        """, raw=True).splitlines()
+        return ads_differences(rows)
+
+    def verify_day_recomputation(self):
+        business_day = date(2026, 11, 17)
+        published_sql = """
+            SELECT biz_date,region,paid_order_count,gmv_cents,observed_at
+            FROM orders_serving.ads_region_day_batch
+            WHERE biz_date IN ('2026-11-17', '2026-11-18') ORDER BY 1,2;
+        """
+        published = self.result(published_sql)
+        if {row.split("\t", 1)[0] for row in published} != {"2026-11-17", "2026-11-18"}:
+            raise RuntimeError(f"Expected two published business days: {published}")
+        self.mysql("UPDATE orders_source.orders SET amount_cents=13000,change_version=3 WHERE order_id=101;")
+        try:
+            self.assert_current("historical payment correction")
+            previous = self.ads_report(business_day)
+            expected = [{"biz_date": business_day.isoformat(), "region": "north", "difference": "value_mismatch",
+                         "stream": {"paid_order_count": 1, "gmv_cents": 13000},
+                         "batch": {"paid_order_count": 1, "gmv_cents": 12000}}]
+            if previous["differences"] != expected:
+                raise RuntimeError(f"Expected one stale published amount: {previous}")
+            fresh = self.reconcile_batch(business_day)
+            if not fresh["batch_keys"] or fresh["differences"]:
+                raise RuntimeError(f"Fresh per-day reconciliation failed: {fresh}")
+            if self.result(published_sql) != published:
+                raise RuntimeError("Per-day recomputation changed a published batch partition")
+        finally:
+            self.mysql("UPDATE orders_source.orders SET amount_cents=12000,change_version=4 WHERE order_id=101;")
+        self.assert_current("fixture restored after per-day recomputation")
+        print("PASS per-day ADS: north 12000 -> 13000 cents, no differences after recompute, both published days unchanged", flush=True)
 
     def verify_windows(self):
         output = self.submit_sql("window-demo.sql")
@@ -239,12 +358,43 @@ class Lab:
         print("PASS checkpoint restore for both jobs:", [item["id"] for item in restored], flush=True)
 
 
-def main():
+def parse_business_day(value):
+    try:
+        day = date.fromisoformat(value)
+    except ValueError:
+        day = None
+    if day is None or day.isoformat() != value:
+        raise argparse.ArgumentTypeError("Use YYYY-MM-DD for --biz-date")
+    return day
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--keep", action="store_true", help="Leave the example project running for inspection")
     parser.add_argument("--smoke", action="store_true",
                         help="Verify snapshot and incremental CDC against DWD, DWS and ADS only")
-    args = parser.parse_args()
+    parser.add_argument("--reconcile-project", help="Compare ADS tables in an existing Compose example project")
+    parser.add_argument("--biz-date", type=parse_business_day, help="Business date to compare (YYYY-MM-DD)")
+    parser.add_argument("--recompute", action="store_true", help="Run fresh bounded Flink reconciliation for --biz-date")
+    args = parser.parse_args(argv)
+    if args.recompute and not (args.reconcile_project and args.biz_date):
+        parser.error("--recompute requires --reconcile-project and --biz-date")
+    if args.reconcile_project:
+        if args.keep or args.smoke:
+            parser.error("--keep and --smoke apply only when starting the example project")
+        # Compose resolves the mount paths even for exec into a running container.
+        if not os.environ.get("DK_CDC_CACHE"):
+            os.environ["DK_CDC_CACHE"] = str(Path(tempfile.gettempdir()) / "data-khaos-cdc-3.6.0")
+        lab = Lab(args.reconcile_project)
+        try:
+            report = lab.reconcile_batch(args.biz_date) if args.recompute else lab.ads_report(args.biz_date)
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+            print(f"ADS reconciliation failed: {error}", file=sys.stderr)
+            return 2
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 1 if report["differences"] else 0
+    if args.biz_date:
+        parser.error("--biz-date requires --reconcile-project")
     os.environ["DK_CDC_CACHE"] = run(["bash", str(LAB / "prepare.sh")], timeout=1000)
     project = "dk-orders-cdc-" + uuid.uuid4().hex[:8]
     lab = Lab(project)
@@ -299,7 +449,9 @@ def main():
               (106,'east',1000,'PAID',UNIX_TIMESTAMP('2026-11-16 16:02:02')*1000,1);
         """)
         lab.assert_current("replayed old version and delete tie")
-        lab.reconcile_batch()
+        lab.reconcile_batch(publish=True)
+        print("PASS bounded Flink batch and streaming ADS match row by row", flush=True)
+        lab.verify_day_recomputation()
         print("PASS realtime ADS:\n" + lab.mysql("SELECT * FROM orders_serving.ads_region_day ORDER BY 1,2;"), flush=True)
     except Exception as error:
         if isinstance(error, subprocess.TimeoutExpired):
@@ -313,11 +465,11 @@ def main():
         raise
     finally:
         if args.keep:
-            print(f"Kept project {project}. Remove the demo with docker compose -p {project} "
-                  f"-f {LAB / 'compose.yml'} down -v", flush=True)
+            cleanup = shlex.join(["env", f"DK_CDC_CACHE={os.environ['DK_CDC_CACHE']}", *lab.command, "down", "-v"])
+            print(f"Kept project {project}. Remove the demo with {cleanup}", flush=True)
         else:
             lab.compose("down", "-v", timeout=90)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

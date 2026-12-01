@@ -18,6 +18,7 @@
 #   DK_USERNAME    测试成员账号       默认 lisi（需具备 task:develop）
 #   DK_PASSWORD    测试成员密码       默认空；与 DK_TOKEN 二选一
 #   DK_TOKEN       已有 JWT，跳过登录 默认空
+#   DK_APPROVER_TOKEN 审批开启时填写同项目审批人的 JWT
 #   DK_BIZ_DATE    业务日期           默认 2026-11-17
 #   DK_ASSET_ID    受管物化资产 ID    默认 mt_pr2_ads_region_gmv
 #   DK_API_CODE    临时 API 编码      默认 verify-gmv-<epoch>
@@ -68,6 +69,7 @@ CREDENTIAL_TOKEN=""
 API_CREATED=0
 PUBLISHED=0
 CURRENT_REVISION=0
+APPROVAL_ID=""
 
 step() { printf '\n== %s\n' "$1"; }
 note() { printf '   %s\n' "$1"; }
@@ -112,11 +114,14 @@ cleanup() {
   local rc=$?
   trap - EXIT
   if [[ -n "${JWT:-}" ]]; then
+    if [[ -n "$APPROVAL_ID" ]]; then
+      request POST "/api/approval/apply/${APPROVAL_ID}/cancel" "" "Bearer $JWT" >/dev/null 2>&1 || true
+    fi
     if [[ -n "$CREDENTIAL_ID" ]]; then
-      request POST "${VERSION_PATH}/credentials/${CREDENTIAL_ID}/revoke" "" "$JWT" >/dev/null 2>&1 || true
+      request POST "${VERSION_PATH}/credentials/${CREDENTIAL_ID}/revoke" "" "Bearer $JWT" >/dev/null 2>&1 || true
     fi
     if [[ "$API_CREATED" == "1" && "$PUBLISHED" == "1" ]]; then
-      request POST "${VERSION_PATH}/offline?revision=${CURRENT_REVISION}" "" "$JWT" >/dev/null 2>&1 || true
+      request POST "${VERSION_PATH}/offline?revision=${CURRENT_REVISION}" "" "Bearer $JWT" >/dev/null 2>&1 || true
     fi
   fi
   exit $rc
@@ -172,6 +177,7 @@ step "3/13 创建临时 API 草稿"
 request POST "$VERSION_PATH" "$(jq -n --arg n "验收临时 API" --argjson m 100 '{name:$n,maxRows:$m}')" "$AUTH"
 DRAFT_REV=$(jget '.data.revision // empty')
 DRAFT_STATUS=$(jget '.data.status // empty')
+DRAFT_ID=$(jget '.data.id // empty')
 if [[ "$RESP_CODE" == "0" && "$DRAFT_REV" == "1" && "$DRAFT_STATUS" == "DRAFT" ]]; then
   API_CREATED=1
   CURRENT_REVISION=1
@@ -198,6 +204,39 @@ fi
 # ---------------------------------------------------------------- 5. 发布
 step "5/13 发布 API 版本"
 if [[ "$API_CREATED" == "1" ]]; then
+  if [[ -n "${DK_APPROVER_TOKEN:-}" ]]; then
+    request POST "${VERSION_PATH}/publish?revision=${CURRENT_REVISION}" "" "$AUTH"
+    if [[ "$RESP_CODE" != "403" ]]; then
+      if [[ "$RESP_CODE" == "0" && "$(jget '.data.status // empty')" == "PUBLISHED" ]]; then
+        PUBLISHED=1
+        CURRENT_REVISION=$(jget '.data.revision')
+      fi
+      verdict 0 "发布门禁拒绝未审批版本" "code=403" "$HTTP_STATUS" "$RESP_CODE" ""
+      exit 1
+    fi
+    verdict 1 "发布门禁拒绝未审批版本" "code=403" "$HTTP_STATUS" "$RESP_CODE" ""
+
+    request POST /api/approval/apply "$(jq -nc --arg id "$DRAFT_ID" --argjson revision "$CURRENT_REVISION" \
+      '{applyType:"WAREHOUSE_API",targetId:$id,targetRevision:$revision,targetName:"数仓 API 验收",reason:"验收发布审批"}')" "$AUTH"
+    APPROVAL_ID=$(jget '.data.id // empty')
+    if [[ "$RESP_CODE" != "0" || -z "$APPROVAL_ID" ]]; then
+      verdict 0 "提交版本审批" "code=0 且有申请 ID" "$HTTP_STATUS" "$RESP_CODE" "$(jget '.msg // empty')"
+      exit 1
+    fi
+    request POST "/api/approval/apply/${APPROVAL_ID}/approve" "" "$AUTH"
+    if [[ "$RESP_CODE" != "403" ]]; then
+      verdict 0 "拒绝申请人自行审批" "code=403" "$HTTP_STATUS" "$RESP_CODE" ""
+      exit 1
+    fi
+    verdict 1 "拒绝申请人自行审批" "code=403" "$HTTP_STATUS" "$RESP_CODE" ""
+    request POST "/api/approval/apply/${APPROVAL_ID}/approve" "" "Bearer $DK_APPROVER_TOKEN"
+    if [[ "$RESP_CODE" != "0" ]]; then
+      verdict 0 "项目审批人批准当前修订" "code=0" "$HTTP_STATUS" "$RESP_CODE" "$(jget '.msg // empty')"
+      exit 1
+    fi
+    APPROVAL_ID=""
+    verdict 1 "项目审批人批准当前修订" "code=0" "$HTTP_STATUS" "$RESP_CODE" ""
+  fi
   request POST "${VERSION_PATH}/publish?revision=${CURRENT_REVISION}" "" "$AUTH"
   PUB_STATUS=$(jget '.data.status // empty')
   PUB_REV=$(jget '.data.revision // empty')
@@ -262,12 +301,10 @@ if [[ -n "$CREDENTIAL_TOKEN" ]]; then
     verdict 0 "gmv 均为两位小数字符串" "全部合规" "$HTTP_STATUS" "$RESP_CODE" "不合规条数=${BAD_GMV:-?}"
   fi
 
-  if [[ -n "$STATUS_PUB" && "$MACHINE_PUB" == "$STATUS_PUB" ]]; then
-    verdict 1 "机器调用与就绪检查发布一致" "同一 publicationId" "$HTTP_STATUS" "$RESP_CODE" ""
-  elif [[ -z "$STATUS_PUB" ]]; then
-    verdict 1 "机器调用与就绪检查发布一致" "跳过" "-" "-" "就绪检查未取得发布 ID"
+  if [[ -n "$STATUS_PUB" && -n "$STATUS_Q" && "$MACHINE_PUB" == "$STATUS_PUB" && "$MACHINE_Q" == "$STATUS_Q" ]]; then
+    verdict 1 "机器调用与就绪检查证据一致" "发布及快照 ID 一致" "$HTTP_STATUS" "$RESP_CODE" ""
   else
-    verdict 0 "机器调用与就绪检查发布一致" "同一 publicationId" "$HTTP_STATUS" "$RESP_CODE" "就绪=$STATUS_PUB 调用=$MACHINE_PUB"
+    verdict 0 "机器调用与就绪检查证据一致" "发布及快照 ID 一致" "$HTTP_STATUS" "$RESP_CODE" "就绪=$STATUS_PUB/$STATUS_Q 调用=$MACHINE_PUB/$MACHINE_Q"
   fi
   note "truncated=${TRUNCATED:-?}（最多返回 100 行，多查一行仅用于判断截断）"
 else

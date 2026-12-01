@@ -71,3 +71,55 @@ VALUES ('mt_rt_ads_region_day', 'md_pr2_dw', 'rt_ads_region_day', 'TABLE',
         '批 ADS 地区成交额（PR D 对账基线）', 2, 0, NULL, NOW(), NOW())
 ON DUPLICATE KEY UPDATE table_name = VALUES(table_name), database_id = VALUES(database_id),
                         description = VALUES(description), update_time = NOW();
+
+-- API-02 uses different column names, amounts already in yuan and a separate progress table.
+CREATE TABLE IF NOT EXISTS rt_ads_city_sales (
+    sale_day DATE NOT NULL,
+    city_name VARCHAR(32) NOT NULL,
+    turnover_yuan DECIMAL(18,2) NOT NULL,
+    settled_orders BIGINT NOT NULL,
+    seen_ts DATETIME(3) NOT NULL,
+    PRIMARY KEY (sale_day, city_name)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS rt_ads_city_sales_batch LIKE rt_ads_city_sales;
+
+CREATE TABLE IF NOT EXISTS rt_city_sales_progress (
+    source_day DATE NOT NULL PRIMARY KEY,
+    processed_ts DATETIME(3) NOT NULL,
+    event_total BIGINT NOT NULL,
+    last_event_ts DATETIME(3) NOT NULL
+) ENGINE=InnoDB;
+
+START TRANSACTION;
+DELETE FROM rt_ads_city_sales WHERE sale_day BETWEEN '2026-11-17' AND '2026-11-20';
+DELETE FROM rt_ads_city_sales_batch WHERE sale_day BETWEEN '2026-11-17' AND '2026-11-20';
+DELETE FROM rt_city_sales_progress WHERE source_day BETWEEN '2026-11-17' AND '2026-11-20';
+
+-- zeta has the newest observation and sorts beyond LIMIT 2 when maxRows is 1.
+INSERT INTO rt_ads_city_sales VALUES
+    ('2026-11-17', 'alpha', 100.00, 2, @observed - INTERVAL 2 DAY),
+    ('2026-11-17', 'bravo', 45.25, 1, @observed - INTERVAL 1 DAY),
+    ('2026-11-17', 'zeta', 230.50, 3, @observed - INTERVAL 60 SECOND),
+    ('2026-11-20', 'alpha', 25.00, 1, @observed);
+
+INSERT INTO rt_ads_city_sales_batch VALUES
+    ('2026-11-17', 'alpha', 100.00, 2, @observed - INTERVAL 3 DAY),
+    ('2026-11-17', 'bravo', 45.25, 1, @observed - INTERVAL 3 DAY),
+    ('2026-11-17', 'zeta', 220.50, 3, @observed - INTERVAL 2 DAY);
+
+-- 17: produced. 18: processed without sales. 19: no progress. 20: inside the quiet window.
+INSERT INTO rt_city_sales_progress VALUES
+    ('2026-11-17', @observed - INTERVAL 1 HOUR, 6, '2026-11-17 10:00:00.123'),
+    ('2026-11-18', @observed - INTERVAL 1 HOUR, 4, '2026-11-18 10:00:00'),
+    ('2026-11-20', @observed, 1, '2026-11-20 10:00:00');
+COMMIT;
+
+INSERT INTO meta_table (id, database_id, table_name, table_type, description, row_count, table_size,
+                        sync_time, create_time, update_time)
+VALUES ('mt_rt_city_sales', 'md_pr2_dw', 'rt_ads_city_sales', 'TABLE',
+        '实时城市销售额（API-02 自定义列映射）', 4, 0, NULL, NOW(), NOW()),
+       ('mt_rt_city_sales_batch', 'md_pr2_dw', 'rt_ads_city_sales_batch', 'TABLE',
+        '批城市销售额（API-02 对账基线）', 3, 0, NULL, NOW(), NOW())
+ON DUPLICATE KEY UPDATE table_name = VALUES(table_name), database_id = VALUES(database_id),
+                        description = VALUES(description), update_time = NOW();

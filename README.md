@@ -69,14 +69,14 @@ cd docker && docker compose up -d --build
 ./scripts/smoke-test.sh
 
 # 3. 启动前端（开发模式，代理到网关 8099）
-cd ../data-khaos-web && npm install && npm run dev
+cd ../data-khaos-web && npm ci && npm run dev
 ```
 
 启动前端后，打开终端显示的 Vite 地址并访问 `/dashboard`。如未登录，登录成功后会回到门户。点击左上角「产品服务」展开产品目录，选择「数据资产 → 数据地图」进入资产目录。`/paas-preview.html` 是运维样板，页面顶部也可进入数据门户。
 
 ### 环境要求
 
-- JDK 17+ / Maven 3.8+ / Node 18+
+- JDK 17+ / Maven 3.8+ / Node.js `^20.19.0 || >=22.12.0`
 - 开发：MySQL 8 + Redis 6+ + Nacos 2.x（可用 Docker Compose 一键拉起）
 - 生产：达梦 DM8（`mvn clean install -Pprod`）
 

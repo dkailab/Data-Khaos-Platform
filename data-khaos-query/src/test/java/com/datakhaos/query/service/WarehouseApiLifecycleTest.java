@@ -195,9 +195,11 @@ class WarehouseApiLifecycleTest {
             @Override
             public Optional<ApprovalEvidenceDto> findApproved(String applyType, String targetId, Integer revision) {
                 assertEquals("WAREHOUSE_API", applyType);
+                assertEquals(1, revision);
                 return Optional.empty();
             }
         });
+        call(post(v1 + "/publish").param("revision", "2"), "developer", ResultCode.BUSINESS_ERROR);
         call(post(v1 + "/publish").param("revision", "1"), "developer", ResultCode.FORBIDDEN);
 
         // 只批准 revision=1：改稿推进到 2 后，旧审批不再生效

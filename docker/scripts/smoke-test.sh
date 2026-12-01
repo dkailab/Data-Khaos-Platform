@@ -7,7 +7,7 @@
 #
 # 覆盖链路：
 #   登录(auth) → 网关鉴权(JWT) → 各下游服务(permission/datasource/
-#   metadata/mart/query/visual/schedule/notification/approval)
+#   metadata/mart/query/visual/schedule/notification/approval/dquality/pipeline/workflow)
 # ============================================================
 set -u
 
@@ -36,10 +36,14 @@ req() {
   fi
 }
 
+response_code() {
+  python3 -c 'import json, sys; print(json.load(sys.stdin).get("code", ""))' <<< "$1" 2>/dev/null
+}
+
 check() {
-  local svc="$1" path="$2" expect="$3" resp
+  local svc="$1" path="$2" resp
   resp="$(req GET "$path" "Authorization: Bearer ${TOKEN}")"
-  if echo "$resp" | grep -q "$expect"; then
+  if [ "$(response_code "$resp")" = 0 ]; then
     green "  [PASS] ${svc}  ${path}"
     PASS=$((PASS+1))
   else
@@ -56,28 +60,23 @@ info "网关: ${GATEWAY}"
 info "[0] 等待网关就绪 ..."
 ready=0
 for i in $(seq 1 60); do
-  if curl -s -m 3 -o /dev/null "${GATEWAY}/auth/captcha"; then
+  if captcha=$(curl -fsS -m 3 "${GATEWAY}/auth/captcha" 2>/dev/null) &&
+    [ "$(response_code "$captcha")" = 0 ]; then
     ready=1
     break
   fi
   sleep 2
 done
 if [ "$ready" -ne 1 ]; then
-  red "网关 ${GATEWAY} 在 120s 内未就绪，请确认 docker compose ps 状态"
+  red "网关 ${GATEWAY} 的验证码接口未就绪，请检查 gateway、auth 和 Nacos 的状态"
   exit 1
 fi
 green "网关已就绪"
 
 # ---- 1. 验证码（白名单，无需 token）----
 info "[1] 登录链路（auth）"
-captcha=$(req GET "/auth/captcha")
-if echo "$captcha" | grep -q '"code":0'; then
-  green "  [PASS] auth  GET /api/auth/captcha"
-  PASS=$((PASS+1))
-else
-  red "  [FAIL] auth  GET /api/auth/captcha  响应: ${captcha:0:120}"
-  FAIL=$((FAIL+1))
-fi
+green "  [PASS] auth  GET /api/auth/captcha"
+PASS=$((PASS+1))
 
 # ---- 2. 登录获取 token ----
 login=$(curl -s -m 10 -X POST -H "Content-Type: application/json" \
@@ -102,7 +101,7 @@ PASS=$((PASS+1))
 # ---- 3. 未带 token 访问应被网关拦截 ----
 info "[2] 网关鉴权拦截"
 unauth=$(req GET "/auth/info")
-if echo "$unauth" | grep -qiE '"(code)":(401|1040)|未登录|过期'; then
+if [[ $(response_code "$unauth") =~ ^(401|1040)$ ]] || echo "$unauth" | grep -qE '未登录|过期'; then
   green "  [PASS] gateway 无 token 请求被拦截 401"
   PASS=$((PASS+1))
 else
@@ -112,16 +111,19 @@ fi
 
 # ---- 4. 带 token 探测各服务 ----
 info "[3] 下游服务调用链（均经网关 + JWT 鉴权）"
-check "auth"        "/auth/info"                 '"code":0'
-check "permission"  "/permission/menu/all"       '"code":0'
-check "approval"    "/approval/apply/page"       '"code":0'
-check "datasource"  "/ds/page"                   '"code":0'
-check "metadata"    "/meta/search?keyword=user"    '"code":0'
-check "mart"        "/mart/model/page"           '"code":0'
-check "query"       "/query/history"             '"code":0'
-check "visual"      "/visual/dashboard/page"     '"code":0'
-check "schedule"    "/schedule/job/page"         '"code":0'
-check "notification" "/notify/template/page"     '"code":0'
+check "auth"         "/auth/info"
+check "permission"   "/permission/menu/all"
+check "approval"     "/approval/apply/page"
+check "datasource"   "/ds/page"
+check "metadata"     "/meta/search?keyword=user"
+check "mart"         "/mart/model/page"
+check "query"        "/query/history"
+check "visual"       "/visual/dashboard/page"
+check "schedule"     "/schedule/job/page"
+check "notification" "/notify/template/page"
+check "dquality"     "/dquality/rule/page"
+check "pipeline"     "/pipeline/task/page"
+check "workflow"     "/workflow/page"
 
 # ---- 5. 汇总 ----
 echo

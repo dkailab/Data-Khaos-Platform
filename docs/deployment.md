@@ -2,7 +2,7 @@
 
 ## 1. 部署架构
 
-Data Khaos 共 11 个可运行服务 + 3 个基础设施组件。开发环境通过 Docker Compose 一键部署。
+开发环境通过 Docker Compose 部署网关、13 个业务服务和 MySQL、Redis、Nacos。默认编排也提供 Hive/HDFS 参考环境。
 
 | 组件 | 容器名 | 端口 | 说明 |
 |------|--------|------|------|
@@ -20,10 +20,13 @@ Data Khaos 共 11 个可运行服务 + 3 个基础设施组件。开发环境通
 | 可视化引擎 | dk-visual | 8088 | 仪表板 / 分析板 |
 | 调度系统 | dk-schedule | 8089 | 定时任务 / DAG / 重试 |
 | 推送系统 | dk-notification | 8090（容器内） | 通过网关访问模板、通知和平台监控 |
+| 数据质量 | dk-dquality | 8091 | 规则、任务和质量快照 |
+| 数据管道 | dk-pipeline | 8092 | 数据同步与分区发布 |
+| 工作流 | dk-workflow | 8093（主机回环） | 离线 DAG、Flink 与 DolphinScheduler 试点 |
 
 ## 本机快速验证
 
-准备 JDK 17、Maven、Node.js 和前端依赖（`npm --prefix data-khaos-web ci`）。下面的入口并行执行后端测试和前端生产构建，日志保存在命令输出的临时目录。
+准备 JDK 17、Maven、Node.js `^20.19.0 || >=22.12.0` 和前端依赖（`npm --prefix data-khaos-web ci`）。下面的入口并行执行后端测试和前端生产构建，日志保存在命令输出的临时目录。
 
 ```bash
 # 提交前验证全部模块
@@ -43,7 +46,7 @@ bash scripts/test-fast.sh --online
 ### 2.1 环境要求
 
 - Docker 20.10+ / Docker Compose v2
-- 主机内存 ≥ 8GB（Nacos + MySQL + 11 个 JVM 服务）
+- 主机内存 ≥ 8GB，按启动的 JVM 服务和外部引擎数量调整。
 
 ### 2.2 部署步骤
 
@@ -59,7 +62,7 @@ docker compose ps             # 等待所有服务 running
 
 - 网关就绪：`curl http://localhost:8099/api/auth/captcha` 返回 `"code":0`
 - 登录：`curl -X POST -H 'Content-Type: application/json' -d '{"username":"admin","password":"password"}' http://localhost:8099/api/auth/login`
-- 服务注册：浏览器打开 `http://localhost:8848/nacos`（默认无鉴权）查看 11 个服务是否全部注册
+- 服务注册：浏览器打开 `http://localhost:8848/nacos`（默认无鉴权），核对已启动的服务是否注册
 - 接口文档（网关下发的各服务 Knife4j）：`http://localhost:8099/doc.html`
 
 ### 2.4 补数批次与分区追溯升级
@@ -67,6 +70,19 @@ docker compose ps             # 等待所有服务 running
 已有 MySQL 数据卷先执行 `db/migrate-workflow-backfill-batch.sql`，再执行 `db/migrate-pipeline-publication.sql` 和 `db/migrate-paas-pr3.sql`。已有环境须先完成 PR 2A、2B、2C 的迁移。新卷由 Compose 按顺序执行。发布实例列迁移只执行一次，PR 3 脚本会刷新示例看板和资产配置。
 
 补数重试使用原键、原区间和原参数。历史补数请求从原来的按日运行中恢复批次信息，已有歧义的历史键需要换新键。数据地图的资产详情可按业务日查看发布记录和运行，示例看板可从业务日期打开相同的证据页。当前追溯覆盖 MySQL DB-Sync 的 InnoDB 按日覆盖，旧运行缺少写入目标快照，重算后才会出现发布证据。示例使用 `ds_dw` 与 `ds_app` 两个数据源配置，均指向平台 MySQL 的 `data_khaos` 库。目标提交后由管道服务确认发布。若进程在这两步之间中断，先核对目标分区写入状态，再按原业务日期重跑。
+
+#### 工作流外部恢复与 Flink 回执升级
+
+新卷随 Compose 初始化。存量卷在更新 workflow 服务前执行下面的两条命令，分别补齐 DolphinScheduler 恢复审计和 Flink SQL 回执字段。两条脚本可以重复执行。更早版本先对照工作台和 Flink 文档补齐缺少的前置迁移。 [工作台迁移](workflow-studio.md#8-迁移与验证) · [Flink 运行迁移](paas/flink-studio.md#手动提交与运行记录)
+
+```bash
+docker compose -f docker/docker-compose.yml exec -T mysql \
+  sh -ec 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot data_khaos' < db/upgrade-workflow-dolphinscheduler.sql
+docker compose -f docker/docker-compose.yml exec -T mysql \
+  sh -ec 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot data_khaos' < db/migrate-flink-submission-recovery.sql
+```
+
+新装后可通过冒烟脚本验证登录和各服务基础路由。存量升级后通过工作流详情与作业运行列表核对已有记录。单独复现离线订单验收时，在测试库配置 `ds_dw` 和 `ds_app` 指向 MySQL，触发 `wf_pr2c_orders` 的 `2026-11-17` 和 `2026-11-18` 业务日。期望 ADS 总额依次为 `359.50` 和 `648.00`。 [双日订单数据](../db/migrate-paas-pr2b.sql) · [质量门禁 DAG](../db/migrate-paas-pr2c.sql)
 
 ### 2.5 查询任务中心与本地验收
 

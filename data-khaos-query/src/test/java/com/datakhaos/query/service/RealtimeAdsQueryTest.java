@@ -57,6 +57,20 @@ class RealtimeAdsQueryTest {
     }
 
     @Test
+    void truncatedResponsePreservesLatestObservationFromTheWholeDay() {
+        var payload = RealtimeAdsQueryService.judge(contract(1), DATE, ZONE,
+                List.of(new RealtimeAdsQueryService.RegionSample("east", "100.00", 2,
+                        "2026-11-16T23:59:00.000", "2026-11-17T00:05:12.345")),
+                true, progress("2026-11-17T00:05:13.000", 3), NOW);
+
+        assertTrue(payload.truncated());
+        assertEquals("2026-11-16T23:59:00+08:00", payload.regions().get(0).observedAt());
+        assertEquals("2026-11-17T00:05:12.345+08:00", payload.observedAt());
+        assertEquals(10L, payload.lagSeconds());
+        assertEquals("FRESH", payload.freshness());
+    }
+
+    @Test
     void classifiesLagIntoFreshLaggingAndStaleAtThresholdBoundaries() {
         // 参照时刻 2026-11-17 00:05:22.345：阈值语义为「不超过」
         assertEquals(RealtimeAdsQueryService.FRESHNESS_FRESH, freshnessAt("2026-11-17T00:04:22.345"));
@@ -110,8 +124,9 @@ class RealtimeAdsQueryTest {
 
         // 推进表存在但该业务日没有行，同样按尚未产出处理
         var untouched = RealtimeAdsQueryService.judge(CONTRACT, DATE, ZONE, List.of(),
-                false, progress(null, 0), NOW);
+                false, progress(" ", 0), NOW);
         assertEquals(RealtimeAdsQueryService.STATE_NOT_YET_PRODUCED, untouched.state());
+        assertNull(untouched.progress().advancedAt());
     }
 
     // ---------------------------------------------------------------- 静默窗口（防半成品）

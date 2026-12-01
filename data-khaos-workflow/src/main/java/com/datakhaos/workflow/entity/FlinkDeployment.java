@@ -21,6 +21,8 @@ public class FlinkDeployment extends BaseEntity {
     private Integer rowVersion;
     private String engineJobId;
     private String engineState;
+    private String gatewaySessionHandle;
+    private String gatewayOperationHandle;
     private String savepointTriggerId;
     private String savepointPath;
     private String restoredFromRunId;

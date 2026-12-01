@@ -1,12 +1,13 @@
 package com.datakhaos.workflow.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.datakhaos.workflow.entity.FlinkAsset;
 import com.datakhaos.workflow.entity.FlinkTableLineage;
 import com.datakhaos.workflow.flink.FlinkSqlLineage;
+import com.datakhaos.workflow.flink.FlinkVersionView;
 import com.datakhaos.workflow.mapper.FlinkTableLineageMapper;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,10 +24,9 @@ import java.util.regex.Pattern;
 /**
  * 实时血缘：解析 Flink SQL 的表级上下游，并在能对上元数据资产时回写表血缘。
  *
- * <p>解析结果按「作业 + 版本」保存，版本不可变所以可以整体替换；
+ * <p>作业版本和每次运行分别保存解析结果。
  * 只有两端都解析到资产时才写 {@code meta_table_lineage}，避免把 Kafka topic 当成表。</p>
  */
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class FlinkLineageService {
@@ -41,6 +41,8 @@ public class FlinkLineageService {
     public record View(String assetId, int version, String sink, List<Node> nodes, List<Edge> edges) {
     }
 
+    public record RunView(String runId, View lineage) {}
+
     public record Node(String name, String assetId, String connector, String physicalName, String role) {
     }
 
@@ -50,9 +52,11 @@ public class FlinkLineageService {
     /** 查询血缘；首次查询时自动解析并落库，便于页面直接打开。 */
     @Transactional(rollbackFor = Exception.class)
     public View view(String projectId, String assetId, int version) {
-        List<FlinkTableLineage> rows = rows(assetId, version);
+        FlinkVersionView job = studio.detail(projectId, assetId, version);
+        List<FlinkTableLineage> rows = lineage.selectList(snapshot(projectId, assetId, version, "")
+                .orderByAsc(FlinkTableLineage::getSourceName));
         if (rows.isEmpty()) {
-            rows = store(projectId, assetId, version, null);
+            rows = store(projectId, job, "");
             mirror(rows);
         }
         return toView(assetId, version, rows);
@@ -61,31 +65,33 @@ public class FlinkLineageService {
     /** 显式刷新：重新解析当前版本的 SQL，并回写元数据血缘。 */
     @Transactional(rollbackFor = Exception.class)
     public View refresh(String projectId, String assetId, int version) {
-        List<FlinkTableLineage> rows = store(projectId, assetId, version, null);
+        List<FlinkTableLineage> rows = store(projectId, studio.detail(projectId, assetId, version), "");
         mirror(rows);
         return toView(assetId, version, rows);
     }
 
     /** 作业提交时记录一次真实运行对应的血缘；失败不影响提交。 */
     @Transactional(rollbackFor = Exception.class)
-    public void record(String projectId, String assetId, int version, String runId) {
-        try {
-            List<FlinkTableLineage> rows = store(projectId, assetId, version, runId);
-            mirror(rows);
-        } catch (Exception e) {
-            log.warn("实时血缘解析失败 asset={} version={}: {}", assetId, version, e.getMessage());
-        }
+    public void record(String projectId, FlinkVersionView job, String runId) {
+        mirror(store(projectId, job, runId));
     }
 
-    private List<FlinkTableLineage> rows(String assetId, int version) {
-        return lineage.selectList(Wrappers.<FlinkTableLineage>lambdaQuery()
+    RunView runView(String projectId, String assetId, int version, String runId) {
+        var rows = lineage.selectList(snapshot(projectId, assetId, version, runId)
+                .orderByAsc(FlinkTableLineage::getSourceName));
+        return new RunView(runId, toView(assetId, version, rows));
+    }
+
+    private LambdaQueryWrapper<FlinkTableLineage> snapshot(
+            String projectId, String assetId, int version, String runId) {
+        return Wrappers.<FlinkTableLineage>lambdaQuery()
+                .eq(FlinkTableLineage::getProjectId, projectId)
                 .eq(FlinkTableLineage::getAssetId, assetId)
                 .eq(FlinkTableLineage::getAssetVersion, version)
-                .orderByAsc(FlinkTableLineage::getSourceName));
+                .eq(FlinkTableLineage::getRunId, runId);
     }
 
-    private List<FlinkTableLineage> store(String projectId, String assetId, int version, String runId) {
-        var job = studio.detail(projectId, assetId, version);
+    private List<FlinkTableLineage> store(String projectId, FlinkVersionView job, String runId) {
         if (job.kind() != FlinkAsset.Kind.JOB) {
             return List.of();
         }
@@ -100,8 +106,8 @@ public class FlinkLineageService {
         for (FlinkSqlLineage.Source source : parsed.sources()) {
             FlinkTableLineage row = new FlinkTableLineage();
             row.setProjectId(projectId);
-            row.setAssetId(assetId);
-            row.setAssetVersion(version);
+            row.setAssetId(job.assetId());
+            row.setAssetVersion(job.revision().version());
             row.setRunId(runId);
             row.setSourceName(source.name());
             row.setSourceAssetId(resolve(source.assetHint(), source.connector(),
@@ -111,9 +117,7 @@ public class FlinkLineageService {
             row.setRelationType("FLINK");
             rows.add(row);
         }
-        lineage.delete(Wrappers.<FlinkTableLineage>lambdaQuery()
-                .eq(FlinkTableLineage::getAssetId, assetId)
-                .eq(FlinkTableLineage::getAssetVersion, version));
+        lineage.delete(snapshot(projectId, job.assetId(), job.revision().version(), runId));
         rows.forEach(lineage::insert);
         return rows;
     }

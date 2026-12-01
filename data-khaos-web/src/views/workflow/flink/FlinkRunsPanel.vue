@@ -9,6 +9,7 @@ import type { FlinkRun, FlinkRunState } from '@/api/flinkStudio'
 
 const props = defineProps<{ project: string; assetId: string; version: number; canRun: boolean; jarJob?: boolean; streaming: boolean; hideLaunchActions?: boolean }>()
 const runs = ref<FlinkRun[]>([])
+const activeRun = ref<FlinkRun | null>(null)
 const enabled = ref(false)
 const total = ref(0)
 const current = ref(1)
@@ -25,7 +26,10 @@ let sequence = 0
 let requestId = ''
 const recoveryRequests = new Map<string, string>()
 let closed = false
-const active = computed(() => runs.value.some(row => !terminal(row.state)))
+const activeOutsidePage = computed(() => {
+  const active = activeRun.value
+  return active && runs.value.every(row => row.id !== active.id) ? active : null
+})
 
 const labels: Record<FlinkRunState, string> = {
   PREPARING: '准备中', SUBMITTING: '提交中', RECONCILING: '待核查', SUBMITTED: '引擎已受理',
@@ -53,11 +57,15 @@ async function load() {
     if (token !== sequence) return
     enabled.value = response.enabled
     runs.value = response.page.records
+    activeRun.value = response.activeRun === undefined
+      ? runs.value.find(row => !terminal(row.state)) ?? null
+      : response.activeRun
     total.value = Number(response.page.total)
   } catch (e) {
     if (token === sequence) {
       enabled.value = false
       runs.value = []
+      activeRun.value = null
       error.value = e instanceof Error ? e.message : '无法加载运行记录'
     }
   } finally {
@@ -84,7 +92,7 @@ async function validateSql() {
 }
 
 async function submit() {
-  if (working.value || validating.value || !enabled.value || !props.canRun) return
+  if (working.value || validating.value || !enabled.value || !props.canRun || activeRun.value) return
   const version = props.version
   try {
     await ElMessageBox.confirm(`提交 v${version} 到绑定的 Flink 集群。`, '提交 Flink 作业', {
@@ -113,7 +121,7 @@ async function submit() {
 }
 
 async function recover(row: FlinkRun) {
-  if (working.value || active.value || !row.recoverable) return
+  if (working.value || activeRun.value || !row.recoverable) return
   const key = recoveryRequests.get(row.id) ?? newRequestId()
   recoveryRequests.set(row.id, key)
   working.value = true
@@ -135,6 +143,7 @@ async function recover(row: FlinkRun) {
 
 async function update(row: FlinkRun, action: 'refresh' | 'cancel' | 'stop') {
   if (working.value) return
+  const { project, assetId } = props
   if (action !== 'refresh') {
     const savepoint = action === 'stop'
     try {
@@ -146,15 +155,22 @@ async function update(row: FlinkRun, action: 'refresh' | 'cancel' | 'stop') {
       return
     }
   }
-  if (closed) return
+  if (closed || project !== props.project || assetId !== props.assetId) return
   working.value = true
   error.value = ''
   try {
     const api = { refresh: refreshFlinkRun, cancel: cancelFlinkRun, stop: stopFlinkRun }[action]
-    const updated = await api(props.project, props.assetId, row.id)
-    if (!closed) runs.value = runs.value.map(item => item.id === updated.id ? updated : item)
+    const updated = await api(project, assetId, row.id)
+    if (!closed && project === props.project && assetId === props.assetId) {
+      runs.value = runs.value.map(item => item.id === updated.id ? updated : item)
+      if (activeRun.value?.id === updated.id) {
+        activeRun.value = terminal(updated.state) ? null : updated
+      }
+    }
   } catch (e) {
-    if (!closed) error.value = e instanceof Error ? e.message : '运行操作失败'
+    if (!closed && project === props.project && assetId === props.assetId) {
+      error.value = e instanceof Error ? e.message : '运行操作失败'
+    }
   } finally {
     working.value = false
   }
@@ -169,6 +185,10 @@ watch([() => props.project, () => props.assetId, () => props.version], () => {
 watch([() => props.project, () => props.assetId], () => {
   checkpointRun.value = undefined
   metricsRun.value = undefined
+  activeRun.value = null
+  runs.value = []
+  current.value = 1
+  total.value = 0
   void load()
 }, { immediate: true })
 onBeforeUnmount(() => { sequence++; validationSequence++; closed = true })
@@ -182,7 +202,7 @@ onBeforeUnmount(() => { sequence++; validationSequence++; closed = true })
       <DkButton v-if="!hideLaunchActions && !jarJob" :disabled="!enabled || loading || working" :loading="validating" @click="validateSql">
         校验 SQL
       </DkButton>
-      <DkButton v-if="!hideLaunchActions" variant="primary" :disabled="!enabled || !canRun || active || loading || validating" :loading="working" @click="submit">
+      <DkButton v-if="!hideLaunchActions" variant="primary" :disabled="!enabled || !canRun || !!activeRun || loading || validating" :loading="working" @click="submit">
         提交 v{{ version }}
       </DkButton>
     </header>
@@ -190,6 +210,10 @@ onBeforeUnmount(() => { sequence++; validationSequence++; closed = true })
     <el-alert v-else-if="validation" type="success" :title="validation" :closable="false" show-icon />
     <p v-else-if="!loading && !enabled" class="runs-hint">{{ jarJob ? '当前项目尚未启用 JAR 提交，请核对集群绑定和已授权的 JAR ID。' : '当前项目未绑定 Flink 运行集群。' }}</p>
     <p v-else-if="!canRun" class="runs-hint">提交及取消需要项目调度权限。</p>
+    <el-alert v-if="activeOutsidePage" type="info" :closable="false"
+      :title="`活动运行 v${activeOutsidePage.version} · ${labels[activeOutsidePage.state]}`">
+      <el-button link type="primary" :disabled="loading || working" @click="update(activeOutsidePage, 'refresh')">刷新运行</el-button>
+    </el-alert>
     <el-table v-loading="loading" :data="runs" row-key="id" empty-text="暂无作业运行">
       <el-table-column label="版本" width="72"><template #default="{ row }">v{{ row.version }}</template></el-table-column>
       <el-table-column label="状态" min-width="108">
@@ -211,7 +235,7 @@ onBeforeUnmount(() => { sequence++; validationSequence++; closed = true })
             link type="danger" :disabled="working" @click="update(row, 'cancel')">取消</el-button>
           <el-button v-if="canRun && streaming && row.version === version && (row.state === 'STOP_REQUESTED' || row.state === 'SUBMITTED' && row.engineState === 'RUNNING') && row.engineJobId"
             link type="primary" :disabled="working" @click="update(row, 'stop')">保存停机</el-button>
-          <el-button v-if="canRun && enabled && row.recoverable" link type="primary" :disabled="working || active"
+          <el-button v-if="canRun && enabled && row.recoverable" link type="primary" :disabled="working || !!activeRun"
             @click="recover(row)">从断点恢复</el-button>
         </template>
       </el-table-column>

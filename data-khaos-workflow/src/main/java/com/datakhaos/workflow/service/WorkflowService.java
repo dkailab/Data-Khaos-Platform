@@ -37,7 +37,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.TreeMap;
 
 /**
@@ -227,11 +226,7 @@ public class WorkflowService {
     }
 
     public List<WorkflowRun> runPage(String wfId, long current, long size) {
-        Page<WorkflowRun> page = runMapper.selectPage(new Page<>(current, size),
-                new LambdaQueryWrapper<WorkflowRun>()
-                        .eq(StrUtil.isNotBlank(wfId), WorkflowRun::getWfId, wfId)
-                        .orderByDesc(WorkflowRun::getCreateTime));
-        return page.getRecords();
+        return runPage(wfId, current, size, null);
     }
 
     public WorkflowRun latestRunByScheduleLog(String workflowId, String scheduleLogId) {
@@ -244,12 +239,16 @@ public class WorkflowService {
     }
 
     public WorkflowRun runDetail(String runId) {
+        return requireRun(runId, false);
+    }
+
+    private WorkflowRun requireRun(String runId, boolean requireProject) {
         WorkflowRun run = runMapper.selectById(runId);
         WorkflowDef def = run == null ? null : defMapper.selectById(run.getWfId());
-        if (def == null) {
+        if (def == null || (requireProject && StrUtil.isBlank(def.getProjectId()))) {
             throw new BusinessException(ResultCode.NOT_FOUND, "运行实例不存在或不可访问");
         }
-        projectAccess.requireAction(def.getProjectId(), DEVELOP);
+        projectAccess.requireRunAccess(def, run);
         return run;
     }
 
@@ -303,29 +302,13 @@ public class WorkflowService {
     }
 
     /** 节点运行记录（按运行实例，校验当前项目开发权限） */
-    public List<com.datakhaos.workflow.entity.WorkflowNodeRun> nodeRuns(String runId) {
-        WorkflowRun run = runMapper.selectById(runId);
-        WorkflowDef def = run == null ? null : defMapper.selectById(run.getWfId());
-        if (def == null) {
-            throw new BusinessException(ResultCode.NOT_FOUND, "运行实例不存在或不可访问");
-        }
-        projectAccess.requireAction(def.getProjectId(), DEVELOP);
-        if (StrUtil.isNotBlank(run.getProjectGroupId()) && !Objects.equals(def.getProjectId(), run.getProjectGroupId())) {
-            projectAccess.requireAction(run.getProjectGroupId(), DEVELOP);
-        }
+    public List<WorkflowNodeRun> nodeRuns(String runId) {
+        requireRun(runId, false);
         return workflowRunner.nodeRuns(runId);
     }
 
     public String dolphinSchedulerState(String runId, String nodeRunId) {
-        WorkflowRun run = runMapper.selectById(runId);
-        WorkflowDef def = run == null ? null : defMapper.selectById(run.getWfId());
-        if (def == null || StrUtil.isBlank(def.getProjectId())) {
-            throw new BusinessException(ResultCode.NOT_FOUND, "节点运行不存在或不可访问");
-        }
-        projectAccess.requireAction(def.getProjectId(), DEVELOP);
-        if (StrUtil.isNotBlank(run.getProjectGroupId()) && !Objects.equals(def.getProjectId(), run.getProjectGroupId())) {
-            projectAccess.requireAction(run.getProjectGroupId(), DEVELOP);
-        }
+        WorkflowRun run = requireRun(runId, true);
         WorkflowNodeRun node = workflowRunner.nodeRuns(runId).stream()
                 .filter(item -> nodeRunId.equals(item.getId()) && run.getWfId().equals(item.getWfId()))
                 .findFirst().orElseThrow(() -> new BusinessException(ResultCode.NOT_FOUND, "节点运行不存在或不可访问"));
@@ -640,11 +623,18 @@ public class WorkflowService {
 
     /** 运行实例分页（可按业务日期过滤） */
     public List<WorkflowRun> runPage(String wfId, long current, long size, String bizDate) {
+        WorkflowProjectAccess.RunPageScope scope = projectAccess.runPageScope();
+        if (!scope.internal()) {
+            return runMapper.selectVisiblePage(new Page<>(current, size, false), scope.projects(),
+                    scope.includeLegacy(), StrUtil.isBlank(wfId) ? null : wfId,
+                    StrUtil.isBlank(bizDate) ? null : bizDate);
+        }
         Page<WorkflowRun> page = runMapper.selectPage(new Page<>(current, size),
                 new LambdaQueryWrapper<WorkflowRun>()
                         .eq(StrUtil.isNotBlank(wfId), WorkflowRun::getWfId, wfId)
                         .eq(StrUtil.isNotBlank(bizDate), WorkflowRun::getBizDate, bizDate)
-                        .orderByDesc(WorkflowRun::getCreateTime));
+                        .orderByDesc(WorkflowRun::getCreateTime)
+                        .orderByDesc(WorkflowRun::getId));
         return page.getRecords();
     }
 }

@@ -19,6 +19,7 @@
 #   DK_USERNAME         测试成员账号        默认 lisi（需具备 task:develop）
 #   DK_PASSWORD         测试成员密码        默认空；与 DK_TOKEN 二选一
 #   DK_TOKEN            已有 JWT，跳过登录  默认空
+#   DK_APPROVER_TOKEN   审批开启时填写同项目审批人的 JWT
 #   DK_BIZ_DATE         业务日期            默认 2026-11-17
 #   DK_ASSET_ID         受管物化资产 ID     默认 mt_pr2_ads_region_gmv
 #   DK_API_CODE         临时 API 编码       默认 verify-app-<epoch>
@@ -72,6 +73,7 @@ REPORT=""
 API_CREATED=0
 PUBLISHED=0
 CURRENT_REVISION=0
+APPROVAL_ID=""
 APP_A=""
 APP_B=""
 APP_A_REVISION=0
@@ -166,6 +168,9 @@ cleanup() {
   trap - EXIT
   if [[ -n "${JWT:-}" ]]; then
     AUTH="Bearer $JWT"
+    if [[ -n "$APPROVAL_ID" ]]; then
+      request POST "/api/approval/apply/${APPROVAL_ID}/cancel" "" "$AUTH" >/dev/null 2>&1 || true
+    fi
     revoke_token "$APP_A" "$TOKEN_A_ID"
     revoke_token "$APP_A" "$TOKEN_A_ROTATED_ID"
     revoke_token "$APP_B" "$TOKEN_B_ID"
@@ -238,6 +243,23 @@ request POST "$VERSION_PATH" "$(jq -n --arg n "PRC 验收临时 API" --argjson m
 if [[ "$RESP_CODE" == "0" ]]; then
   API_CREATED=1
   CURRENT_REVISION=1
+  if [[ -n "${DK_APPROVER_TOKEN:-}" ]]; then
+    DRAFT_ID=$(jget '.data.id // empty')
+    request POST /api/approval/apply "$(jq -nc --arg id "$DRAFT_ID" \
+      '{applyType:"WAREHOUSE_API",targetId:$id,targetRevision:1,targetName:"应用授权验收",reason:"验收发布审批"}')" "$AUTH"
+    APPROVAL_ID=$(jget '.data.id // empty')
+    if [[ "$RESP_CODE" != "0" || -z "$APPROVAL_ID" ]]; then
+      verdict 0 "提交版本审批" "code=0 且有申请 ID" "$HTTP_STATUS" "$RESP_CODE" "$(jget '.msg // empty')"
+      finish 1
+    fi
+    request POST "/api/approval/apply/${APPROVAL_ID}/approve" "" "Bearer $DK_APPROVER_TOKEN"
+    if [[ "$RESP_CODE" != "0" ]]; then
+      verdict 0 "项目审批人批准当前修订" "code=0" "$HTTP_STATUS" "$RESP_CODE" "$(jget '.msg // empty')"
+      finish 1
+    fi
+    APPROVAL_ID=""
+    verdict 1 "项目审批人批准当前修订" "code=0" "$HTTP_STATUS" "$RESP_CODE" ""
+  fi
   request POST "${VERSION_PATH}/publish?revision=1" "" "$AUTH"
   if [[ "$RESP_CODE" == "0" ]]; then
     PUBLISHED=1
@@ -455,12 +477,14 @@ AUDIT_APP=$(jget '.data.records[0].appId // empty')
 AUDIT_CODE=$(jget '.data.records[0].apiCode // empty')
 AUDIT_VER=$(jget '.data.records[0].apiVersion // empty')
 AUDIT_PUB=$(jget '.data.records[0].publicationId // empty')
+AUDIT_Q=$(jget '.data.records[0].qualitySnapshotId // empty')
 if [[ "$RESP_CODE" == "0" && "$AUDIT_TOTAL" == "1" && "$AUDIT_APP" == "$APP_A" \
-      && "$AUDIT_CODE" == "$API_CODE" && "$AUDIT_VER" == "$API_VERSION" && -n "$AUDIT_PUB" ]]; then
-  verdict 1 "审计可按 requestId 追溯" "appId+版本+publicationId" "$HTTP_STATUS" "$RESP_CODE" "pub=$AUDIT_PUB"
+      && "$AUDIT_CODE" == "$API_CODE" && "$AUDIT_VER" == "$API_VERSION" \
+      && -n "$AUDIT_PUB" && "$AUDIT_PUB" == "$STATUS_PUB" && -n "$AUDIT_Q" && "$AUDIT_Q" == "$STATUS_Q" ]]; then
+  verdict 1 "审计可按 requestId 追溯" "应用、版本和发布证据" "$HTTP_STATUS" "$RESP_CODE" "pub=$AUDIT_PUB quality=$AUDIT_Q"
 else
-  verdict 0 "审计可按 requestId 追溯" "appId+版本+publicationId" "$HTTP_STATUS" "$RESP_CODE" \
-    "total=$AUDIT_TOTAL app=$AUDIT_APP code=$AUDIT_CODE ver=$AUDIT_VER pub=$AUDIT_PUB"
+  verdict 0 "审计可按 requestId 追溯" "应用、版本和发布证据" "$HTTP_STATUS" "$RESP_CODE" \
+    "total=$AUDIT_TOTAL app=$AUDIT_APP code=$AUDIT_CODE ver=$AUDIT_VER pub=$AUDIT_PUB quality=$AUDIT_Q"
 fi
 
 request GET "${AUDITS}?requestId=prc-${STAMP}-over" "" "$AUTH"

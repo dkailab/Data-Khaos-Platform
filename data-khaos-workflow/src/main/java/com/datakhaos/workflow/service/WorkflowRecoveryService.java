@@ -41,7 +41,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 
@@ -58,7 +57,6 @@ import java.util.Set;
 public class WorkflowRecoveryService {
 
     public static final String ACTION = "START_FAILURE_TASK_PROCESS";
-    private static final String DEVELOP = "task:develop";
     private static final String SUBMITTING = "SUBMITTING";
     private static final String ACCEPTED = "ACCEPTED";
     private static final String POLLING = "POLLING";
@@ -318,11 +316,7 @@ public class WorkflowRecoveryService {
             throw new BusinessException(ResultCode.NOT_FOUND, "运行实例不存在或不可访问");
         }
         if (requireAccess) {
-            projectAccess.requireAction(def.getProjectId(), DEVELOP);
-            if (StrUtil.isNotBlank(run.getProjectGroupId())
-                    && !Objects.equals(def.getProjectId(), run.getProjectGroupId())) {
-                projectAccess.requireAction(run.getProjectGroupId(), DEVELOP);
-            }
+            projectAccess.requireRunAccess(def, run);
         }
         WorkflowNodeRun node = nodeRunMapper.selectById(nodeRunId);
         if (node == null || !runId.equals(node.getRunId()) || !run.getWfId().equals(node.getWfId())) {

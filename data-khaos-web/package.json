@@ -4,7 +4,7 @@
   "private": true,
   "description": "Data-Khaos-Platform 数据治理平台前端",
   "engines": {
-    "node": ">=18.0.0"
+    "node": "^20.19.0 || >=22.12.0"
   },
   "type": "module",
   "scripts": {

@@ -71,7 +71,5 @@ CREATE TABLE orders_serving.ads_region_day_events (
   max_event_time DATETIME(3)
 ) ENGINE=InnoDB;
 
--- Batch reconciliation uses a fixed snapshot and its own serving table.
-CREATE TABLE orders_serving.batch_order_snapshot LIKE orders_source.orders;
 -- 批 ADS 沿用实时表结构（含 observed_at），使两模式各自携带时效证据。
 CREATE TABLE orders_serving.ads_region_day_batch LIKE orders_serving.ads_region_day;

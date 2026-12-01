@@ -6,7 +6,7 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 
 /**
- * Flink SQL 表级血缘（按作业版本保存一次解析结果）。
+ * Flink SQL 表级血缘，按作业版本或运行保存。
  *
  * <p>名称可能无法映射到元数据资产（Kafka topic、未同步的库表），
  * 此时 assetId 为空但名称仍保留，便于在作业侧展示「解析到了但没对上资产」。</p>
@@ -22,7 +22,7 @@ public class FlinkTableLineage extends BaseEntity {
 
     private Integer assetVersion;
 
-    /** 最近一次触发解析的运行 ID；手动刷新时为空 */
+    /** 运行 ID，空字符串表示作业版本的解析结果。 */
     private String runId;
 
     private String sourceName;

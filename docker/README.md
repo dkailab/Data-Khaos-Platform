@@ -1,12 +1,12 @@
 # Data Khaos - Docker 部署
 
-一键拉起**基础设施 + 全部 11 个业务服务**的容器编排。
+一键拉起网关、13 个业务服务、MySQL、Redis 和 Nacos，并提供 Hive/HDFS 参考环境。
 
 ## 目录
 
 | 文件 | 说明 |
 |------|------|
-| `docker-compose.yml` | 编排：MySQL 8 + Redis 7 + Nacos + 11 服务 |
+| `docker-compose.yml` | 默认开发环境编排 |
 | `Dockerfile` | 通用多阶段构建（通过 `MODULE` 构建参数选服务） |
 | `.env.example` | 环境变量模板 |
 | `scripts/smoke-test.sh` | 启动冒烟/集成测试脚本 |
@@ -25,6 +25,9 @@
                      │        /api/visual  → visual    :8088
                      │        /api/schedule→ schedule  :8089
                      │        /api/notify  → notification :8090
+                     │        /api/dquality → dquality :8091
+                     │        /api/pipeline → pipeline :8092
+                     │        /api/workflow → workflow :8093
 ```
 
 服务间通过 **Nacos 注册发现**（`lb://` 负载均衡），JWT 由网关统一校验并向下游透传 `X-User-Id`。
@@ -62,7 +65,7 @@ docker compose logs -f query   # 跟踪某服务日志
 ## 数据库
 
 - 开发默认使用 **MySQL 8**，`../db/mysql-init.sql` 在首次启动时自动建库建表并写入种子数据（管理员 `admin` / 密码见下）。
-- 新建 MySQL 数据卷会依次执行 `mysql-init.sql`、`migrate-workflow.sql`、`migrate-paas-pr1.sql`。使用已有数据卷时，先核对已执行的迁移，再按顺序补齐缺失脚本。`migrate-paas-pr1.sql` 中的加列操作只执行一次。
+- 新建 MySQL 数据卷按 Compose 中 `docker-entrypoint-initdb.d` 的编号执行初始化和迁移。使用已有数据卷时，先核对已执行的脚本，再补齐缺失迁移。DolphinScheduler 和 Flink 回执的存量升级命令见[部署文档](../docs/deployment.md#工作流外部恢复与-flink-回执升级)。
 - 生产使用**达梦 DM8**：将 `.env` 中 `MYSQL_HOST/PORT/USERNAME/PASSWORD` 指向达梦实例，并配合 `mvn -Pprod` 构建（引入 `DmJdbcDriver18`）。
 
 > 默认管理员账号：`admin`，密码：`password`（种子数据中的 BCrypt 哈希）。**生产环境务必修改。**

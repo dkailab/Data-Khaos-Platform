@@ -314,7 +314,7 @@ public class RealtimeAdsQueryService {
             state = STATE_IN_PROGRESS;
         } else if (!rows.isEmpty()) {
             state = STATE_PRODUCED;
-        } else if (progress != null && progress.advancedAt() != null) {
+        } else if (advancedAt != null) {
             // 作业消费过该业务日的事件，只是没有成交单 → 空数据
             state = STATE_EMPTY;
         } else {
@@ -329,7 +329,7 @@ public class RealtimeAdsQueryService {
         if (state.equals(STATE_PRODUCED) || state.equals(STATE_IN_PROGRESS)) {
             LocalDateTime latest = null;
             for (RegionSample row : rows) {
-                LocalDateTime candidate = parseTimestamp(row.observedAt());
+                LocalDateTime candidate = parseTimestamp(row.partitionObservedAt());
                 if (candidate != null && (latest == null || candidate.isAfter(latest))) latest = candidate;
             }
             if (latest != null) {
@@ -342,8 +342,7 @@ public class RealtimeAdsQueryService {
 
         RealtimeRegionGmv.Progress signal = progress == null ? null
                 : new RealtimeRegionGmv.Progress(
-                        progress.advancedAt() == null ? null
-                                : formatOffset(parseTimestamp(progress.advancedAt()), zone),
+                        formatOffset(advancedAt, zone),
                         processingLagSeconds,
                         progress.eventCount(),
                         progress.maxEventTime() == null ? null
@@ -513,14 +512,16 @@ public class RealtimeAdsQueryService {
                 throw new BusinessException("实时 ADS 数据与契约不匹配");
             }
             samples.add(new RegionSample(region, gmv, count(row.get("order_count")),
-                    row.get("observed_at") instanceof String value ? value : null));
+                    row.get("observed_at") instanceof String value ? value : null,
+                    row.get("partition_observed_at") instanceof String value ? value : null));
         }
         return samples;
     }
 
-    /** 按映射生成结果 SQL；金额统一在 SQL 侧换算成两位小数字符串，Java 只做契约校验。 */
+    /** 窗口聚合在 LIMIT 前取整日最新观测时间，行数上限只影响明细。 */
     static String regionSql(Table table, Contract contract, LocalDate date, int limit) {
         Mapping mapping = contract.mapping();
+        String observed = quoted(mapping.observedColumn());
         String gmvExpr = mapping.valueDivisor() == 1
                 ? "TRIM(CAST(CAST(%s AS DECIMAL(18,2)) AS CHAR(64)))".formatted(quoted(mapping.valueColumn()))
                 : "TRIM(CAST(CAST(%s / %d AS DECIMAL(18,2)) AS CHAR(64)))".formatted(
@@ -529,10 +530,11 @@ public class RealtimeAdsQueryService {
                 SELECT %s AS region,
                        %s AS gmv,
                        %s AS order_count,
-                       DATE_FORMAT(%s, '%%Y-%%m-%%dT%%H:%%i:%%s.%%f') AS observed_at
+                       DATE_FORMAT(%s, '%%Y-%%m-%%dT%%H:%%i:%%s.%%f') AS observed_at,
+                       DATE_FORMAT(MAX(%s) OVER (), '%%Y-%%m-%%dT%%H:%%i:%%s.%%f') AS partition_observed_at
                 FROM %s.%s WHERE %s = '%s' ORDER BY %s LIMIT %d
                 """.formatted(quoted(mapping.keyColumn()), gmvExpr, quoted(mapping.countColumn()),
-                quoted(mapping.observedColumn()), quoted(table.database()), quoted(table.table()),
+                observed, observed, quoted(table.database()), quoted(table.table()),
                 quoted(mapping.dateColumn()), date, quoted(mapping.keyColumn()), limit);
     }
 
@@ -592,7 +594,11 @@ public class RealtimeAdsQueryService {
     /** 目标表与其派生推进表：{@code <table>_events} 为作业级推进信号，{@code <table>_progress} 供运维交叉核对。 */
     record Table(String datasourceId, String database, String table) {}
 
-    record RegionSample(String region, String gmv, long orderCount, String observedAt) {}
+    record RegionSample(String region, String gmv, long orderCount, String observedAt, String partitionObservedAt) {
+        RegionSample(String region, String gmv, long orderCount, String observedAt) {
+            this(region, gmv, orderCount, observedAt, observedAt);
+        }
+    }
 
     record EventProgress(String advancedAt, long eventCount, String maxEventTime) {}
 

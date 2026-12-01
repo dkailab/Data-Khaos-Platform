@@ -138,9 +138,13 @@ public class WarehouseApiService {
     public WarehouseApiVersion publish(String projectId, String code, int version, int revision) {
         String user = requireProject(projectId, true);
         var draft = find(projectId, code, version);
-        requireApproval(draft);
         var now = LocalDateTime.now().withNano(0);
-        applyUpdate(update(draft, DRAFT, revision, user, now)
+        var update = update(draft, DRAFT, revision, user, now);
+        if (draft.getStatus() != DRAFT || draft.getRevision() != revision) {
+            throw versionChanged();
+        }
+        requireApproval(draft);
+        applyUpdate(update
                 .set(WarehouseApiVersion::getStatus, PUBLISHED)
                 .set(WarehouseApiVersion::getPublishedBy, user).set(WarehouseApiVersion::getPublishedAt, now));
         return mapper.selectById(draft.getId());
@@ -289,8 +293,12 @@ public class WarehouseApiService {
 
     private void applyUpdate(LambdaUpdateWrapper<WarehouseApiVersion> update) {
         if (mapper.update(null, update) != 1) {
-            throw new BusinessException(ResultCode.BUSINESS_ERROR, "版本状态或修订号已变化，请刷新");
+            throw versionChanged();
         }
+    }
+
+    private static BusinessException versionChanged() {
+        return new BusinessException(ResultCode.BUSINESS_ERROR, "版本状态或修订号已变化，请刷新");
     }
 
     private static void validateKey(String code, int version) {

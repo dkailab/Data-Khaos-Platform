@@ -193,6 +193,21 @@ flowchart LR
 - **交付**。从已运行的服务开始。使用现有接口触发或确认带质量门禁的受管发布，创建临时 API 编码，发布版本，签发短期凭据，调用网关并校验地区顺序、两位小数金额、`publicationId` 和 `qualitySnapshotId`。结束时吊销并下线脚本创建的资源。默认使用现有镜像或本地 JAR，Maven 使用离线增量构建。共享环境限制操作到指定测试项目。
 - **验收**。至少覆盖成功发布、已发布空分区、质量失败时保留上一个成功分区、版本标记不一致、缺少资产权限、跨项目、凭据吊销、API 下线。用真实网关验证业务 `R.code` 与网关 HTTP 状态，分别记录。自动化失败须返回非零并标出失败步骤和相关证据。可用现有 H2 测试作快速回归，集成报告标明真实运行的服务和数据库。
 
+##### API-01 · 审批与机器调用复验
+
+在测试环境为 query 设置 `DATA_KHAOS_WAREHOUSE_APPROVAL_REQUIRED=true`，并让 approval 和网关使用同一 JWT 密钥。在目标 MySQL 创建版本表，为 `pipe_pr2b_ads` 启用受管物化后重跑订单工作流。验收账号及应用运行主体需要能查看 `ds_app` 下的 ADS 目标表和 DWS 质量来源表。[受管物化配置](data-pipeline.md#受管物化与-onesql-预览)
+
+申请提交草稿记录的 `id` 和当前 `revision`。目标项目具备 `approval:apply` 的成员发起申请，由同项目另一位具备 `approval:approve` 的成员审批。发布时复核审批人与草稿修订号。改稿后重新申请。用申请人和审批人的令牌执行原有两套脚本。
+
+```bash
+DK_TOKEN="$dk_developer_token" DK_APPROVER_TOKEN="$dk_approver_token" \
+  bash scripts/verify-warehouse-api.sh
+DK_TOKEN="$dk_developer_token" DK_APPROVER_TOKEN="$dk_approver_token" \
+  bash scripts/verify-warehouse-apps.sh
+```
+
+脚本使用 `DK_GATEWAY` 指向测试网关。机调响应和调用审计分别与分区就绪接口的发布 ID、质量快照 ID 核对。
+
 #### PR B · 数据服务工作台
 
 - **入口**。统一 UI 壳中的 **数据服务 → 数仓 API**，使用当前项目选择和现有浅蓝主题。读取适用的 `data-khaos-web/AGENTS.md`。列表展示 API 名称、编码、版本、状态和更新时间。详情内提供版本管理、请求示例与凭据列表。
@@ -209,6 +224,17 @@ flowchart LR
 
 - **输入与输出**。使用 `examples/realtime-orders` 的日地区结果，输入项目、API 版本和必填业务日，返回地区、成交额、订单数、结果观测时间和时效状态。先补可验证的结果更新时间来源。空结果时使用独立的作业推进信号区分空数据与尚未产出。指标单位和业务时区在契约中固定。
 - **验收**。用 CDC 增量修改或取消订单，核对实时 API 更新。TaskManager 恢复后，在同一业务口径下与批模式逐地区对账。实时和离线分别展示各自的时效及版本证据。
+
+##### API-02 · 第二份实时 ADS
+
+在测试库执行 [实时 ADS 种子脚本](../db/seed-realtime-ads.sql)，让 `ds_dw` 指向该库。使用具备测试项目开发权限及两张城市 ADS 表 `SELECT` 权限的成员令牌，通过 [网关验收脚本](../scripts/verify-warehouse-realtime.sh) 创建、发布并下线临时版本。种子数据的观测时间和推进时间按执行时刻生成，执行脚本前先刷新测试种子。
+
+```bash
+DK_GATEWAY=http://localhost:8099 DK_PROJECT_ID=pg_001 DK_TOKEN="$dk_test_token" \
+  bash scripts/verify-warehouse-realtime.sh
+```
+
+样例把城市、元金额、笔数、观测时间和独立推进表的列映射写入版本。调用方可区分 `PRODUCED`、`EMPTY`、`NOT_YET_PRODUCED` 和 `IN_PROGRESS`。顶层 `observedAt` 取该业务日全量结果的最新观测时间，`regions[].observedAt` 保留各地区的观测时间。任一侧截断时，批流对账的 `matched` 为 `false`。
 
 **直接派发给其他 AI**
 

@@ -8,7 +8,7 @@
 
 准备脚本校验 CDC 与连接器的下载摘要，并将 MySQL JDBC 驱动装配到 CDC 命令行依赖目录。
 
-日常回归可运行 `python3 examples/realtime-orders/verify.py --smoke`。它验证 CDC 初始快照和增量增删改写入后 DWD、DWS、ADS 与源表一致。完整命令另外覆盖 TaskManager 重启、旧事件回放、批流对账和窗口函数。
+日常回归可运行 `python3 examples/realtime-orders/verify.py --smoke`。它验证 CDC 初始快照和增量增删改写入后 DWD、DWS、ADS 与源表一致。完整命令还覆盖 TaskManager 重启、旧事件回放、窗口函数、批 ADS 发布和历史更正后的按日对账。
 
 脚本验证初始快照、Kafka 订单主键及增删改消息，再根据源表重新计算预期结果，逐键比对 MySQL 的 `dwd_paid_orders`、`dws_region_minute`、`ads_region_day`。两个 Flink 作业建立 checkpoint 后，脚本暂停 TaskManager、提交新的源变更，随后启动 TaskManager，检查两个作业的已恢复 checkpoint 和最终数据。末尾将旧记录和重复更新重新送入同一消费分区，再核对订单状态和聚合。随后冻结源表快照，启动有界 Flink 批作业，并逐行比较批 ADS 和流 ADS。
 
@@ -21,6 +21,22 @@
 | [verify.py](../../examples/realtime-orders/verify.py) | 对账、源事件校验、真实重启和历史消息回放。 |
 
 版本组合和 CDC 输出格式按 Flink CDC 官方手册配置。样例内的账号和密码用于隔离环境。 [Flink CDC MySQL 到 Kafka](https://nightlies.apache.org/flink/flink-cdc-docs-release-3.6/docs/get-started/quickstart-for-1.20/mysql-to-kafka/)
+
+### 按业务日对账与重算
+
+先用 `--keep` 运行完整样例，从输出读取 `Compose project` 名称并替换下面的变量。直接对账读取当前流 ADS 和上一次全量验收发布的批 ADS。指定 `--biz-date` 比较单日，省略日期则比较所有业务日。
+
+```bash
+dk_orders_project='dk-orders-cdc-替换为实际项目名'
+python3 examples/realtime-orders/verify.py --reconcile-project "$dk_orders_project" --biz-date 2026-11-17
+python3 examples/realtime-orders/verify.py --reconcile-project "$dk_orders_project" --biz-date 2026-11-17 --recompute
+```
+
+`--recompute` 按 Asia/Shanghai 的业务日边界冻结当日源订单，用有界 Flink 作业计算临时批结果。每次运行有独立快照和结果表，结束后清理。已发布批 ADS 继续保留。对账读取时若流作业已接收快照后的更新，报告会体现这段差异。
+
+JSON 返回 `stream_keys`、`batch_keys` 和 `differences`。差异按业务日和地区排序，双方展示 `paid_order_count` 和整数分 `gmv_cents`。`missing_stream` 或 `missing_batch` 表示对应一侧缺行，该侧值为 `null`。`value_mismatch` 表示笔数或金额不同。退出码 `0` 表示无差异，双方都没有该日结果时两边键数为 `0`。`1` 表示有差异，`2` 表示参数或执行错误。
+
+完整样例在批作业完成且流批逐键一致后，用一个 MySQL 事务发布批结果。它随后更正一笔历史订单，确认旧批结果显示差异、新快照重算可收敛，再核对当日和相邻业务日已发布的金额、笔数和 `observed_at` 仍与发布时一致。
 
 ### 实时订单口径
 
@@ -101,7 +117,7 @@ RT1 和 RT2 先用小型固定数据集验证引擎行为。RT3 再把实际验�
 | --- | --- | --- |
 | P0 | 作业监控与告警 | 已展示引擎状态、检查点、恢复证据，以及按执行节点汇总的吞吐、忙碌、空闲、反压和输入水位线。算子视图展示输入输出水位线和 Kafka 最大分区积压。已增加检查点连续失败告警、恢复记录和站内通知。已增加持续反压的触发与恢复，已增加按运行配置的 Kafka 积压告警及按需水位线停滞诊断。已增加水位线持续告警及按运行保留的采样历史。 |
 | P0 | CDC 生产化 | 已有 MySQL 单表快照和增量验证。补多表路由、快照期间并发写入、表结构兼容策略和位点失效回填。验收新增兼容列、阻断破坏性变更、回放后逐键对账。 |
-| P0 | 实时数仓交付 | 已有订单流批对账、事件时间开窗及版本化实时 ADS 时效响应。补质量告警、按业务日补算及结果发布，数据地图关联源表、作业、指标和运行记录。模拟迟到更正后核对线上结果和离线批次。 |
+| P0 | 实时数仓交付 | 订单样例支持流批对账、按日临时重算和全量校验后发布。版本化实时 ADS API 提供时效响应。后续在平台接入质量告警、受管分区发布，以及数据地图关联的源表、作业、指标和运行记录。 |
 | P1 | 开发调试与发布 | 已有作业与函数版本、手动提交和保存点恢复。补隔离测试输入输出、版本差异、开发到生产晋级和回滚。用同一个作业版本在隔离环境验收，审批后晋级。 |
 | P1 | 资源与成本 | 当前项目绑定专用集群。补队列、配额、状态存储用量和容量趋势，验证过载作业隔离后再评估自动扩缩容。 |
 

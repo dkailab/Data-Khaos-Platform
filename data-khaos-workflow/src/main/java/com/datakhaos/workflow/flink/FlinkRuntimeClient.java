@@ -125,8 +125,12 @@ public class FlinkRuntimeClient {
     }
 
     private String execute(String session, String statement, long deadline) {
+        return execute(session, statement, remaining(deadline));
+    }
+
+    private String execute(String session, String statement, Duration timeout) {
         return handle(call(sqlGateway, "POST", sessionPath(session) + "/statements",
-                Map.of("statement", statement), remaining(deadline)), "operationHandle");
+                Map.of("statement", statement), timeout), "operationHandle");
     }
 
     public void awaitSetup(String session, String statement, long deadline) {
@@ -152,20 +156,42 @@ public class FlinkRuntimeClient {
         throw unavailable("Flink SQL 检查超时");
     }
 
-    public Optional<String> insert(String session, String statement, long deadline) {
-        String operation = execute(session, statement, deadline);
-        String path = sessionPath(session) + "/operations/" + operation + "/result/0?rowFormat=JSON";
+    public String submitInsert(String session, String statement, long deadline) {
+        Duration timeout;
+        try {
+            timeout = remaining(deadline);
+        } catch (RuntimeFailure e) {
+            throw new SubmitNotSent();
+        }
+        return execute(session, statement, timeout);
+    }
+
+    public Optional<String> awaitJobId(String session, String operation, long deadline) {
         while (before(deadline)) {
-            JsonNode result = call(sqlGateway, "GET", path, null, remaining(deadline));
-            String id = result.path("jobID").asText();
-            if (!JOB_ID.matcher(id).matches()) {
-                id = result.path("results").path("data").path(0).path("fields").path(0).asText();
+            SubmissionResult result = submissionResult(session, operation, remaining(deadline));
+            if (!result.pending()) {
+                return result.jobId();
             }
-            if (JOB_ID.matcher(id).matches()) return Optional.of(id);
-            if (!"NOT_READY".equals(result.path("resultType").asText())) return Optional.empty();
             pause();
         }
         return Optional.empty();
+    }
+
+    public Optional<String> submittedJobId(String session, String operation) {
+        return submissionResult(session, operation, Duration.ofSeconds(4)).jobId();
+    }
+
+    private SubmissionResult submissionResult(String session, String operation, Duration timeout) {
+        String path = sessionPath(session) + "/operations/" + normalizeHandle(operation) + "/result/0?rowFormat=JSON";
+        JsonNode result = call(sqlGateway, "GET", path, null, timeout);
+        String id = result.path("jobID").asText();
+        if (!JOB_ID.matcher(id).matches()) {
+            id = result.path("results").path("data").path(0).path("fields").path(0).asText();
+        }
+        if (JOB_ID.matcher(id).matches()) {
+            return new SubmissionResult(Optional.of(id), false);
+        }
+        return new SubmissionResult(Optional.empty(), "NOT_READY".equals(result.path("resultType").asText()));
     }
 
     public Preview preview(String session, String query, long deadline) {
@@ -417,15 +443,19 @@ public class FlinkRuntimeClient {
     }
 
     private String handle(JsonNode node, String key) {
+        return normalizeHandle(node.path(key).asText());
+    }
+
+    private String normalizeHandle(String value) {
         try {
-            return UUID.fromString(node.path(key).asText()).toString();
+            return UUID.fromString(value).toString();
         } catch (IllegalArgumentException e) {
             throw unavailable("Flink Gateway 未返回有效操作标识");
         }
     }
 
     private String sessionPath(String handle) {
-        return "/v2/sessions/" + UUID.fromString(handle);
+        return "/v2/sessions/" + normalizeHandle(handle);
     }
 
     private JsonNode call(String base, String method, String path, Object input) {
@@ -484,6 +514,14 @@ public class FlinkRuntimeClient {
 
     private static RuntimeFailure unavailable(String message) {
         return new RuntimeFailure(message);
+    }
+
+    private record SubmissionResult(Optional<String> jobId, boolean pending) {}
+
+    public static final class SubmitNotSent extends RuntimeFailure {
+        private SubmitNotSent() {
+            super("提交时限已用尽，未发送作业写入语句");
+        }
     }
 
     public record Savepoint(boolean completed, String location) {}

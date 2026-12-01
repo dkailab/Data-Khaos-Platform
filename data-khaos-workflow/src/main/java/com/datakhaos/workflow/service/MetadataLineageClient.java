@@ -1,6 +1,7 @@
 package com.datakhaos.workflow.service;
 
 import com.datakhaos.common.constant.CommonConstants;
+import com.datakhaos.common.security.MetadataHolder;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,12 +34,19 @@ public class MetadataLineageClient {
 
     /** 在元数据资产目录中按库表名查找资产；找不到或服务不可用返回 null。 */
     public String findAsset(String table, String database) {
-        if (table == null || table.isBlank()) {
+        String userId = MetadataHolder.getUserId();
+        if (table == null || table.isBlank() || userId == null || userId.isBlank()) {
             return null;
         }
         try {
-            ResponseEntity<JsonNode> response = rest.getForEntity(
-                    SERVICE_URL + "/assets?q={q}&current=1&size=20", JsonNode.class, table);
+            HttpHeaders headers = new HttpHeaders();
+            headers.set(CommonConstants.HEADER_USER_ID, userId);
+            if (MetadataHolder.isSuperAdmin()) {
+                headers.set(CommonConstants.HEADER_ROLES, CommonConstants.SUPER_ADMIN);
+            }
+            ResponseEntity<JsonNode> response = rest.exchange(
+                    SERVICE_URL + "/assets?q={q}&current=1&size=20", HttpMethod.GET,
+                    new HttpEntity<>(headers), JsonNode.class, table);
             JsonNode body = response.getBody();
             if (body == null || body.path("code").asInt(-1) != 0) {
                 return null;

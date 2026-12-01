@@ -6,6 +6,7 @@ import com.datakhaos.permission.api.model.ProjectWorkspaceDto;
 import com.datakhaos.workflow.dto.BackfillRequest;
 import com.datakhaos.workflow.dto.RunRequest;
 import com.datakhaos.workflow.entity.WorkflowDef;
+import com.datakhaos.workflow.entity.WorkflowRun;
 import com.datakhaos.workflow.mapper.WorkflowBackfillBatchMapper;
 import com.datakhaos.workflow.mapper.WorkflowDefMapper;
 import com.datakhaos.workflow.runner.WorkflowRunner;
@@ -37,6 +38,7 @@ class WorkflowProjectAccessTest {
     private final AtomicInteger submissions = new AtomicInteger();
     private boolean outage;
     private R<ProjectWorkspaceDto> response;
+    private List<ProjectWorkspaceDto> workspaces;
     private WorkflowProjectAccess access;
     private WorkflowService service;
 
@@ -50,8 +52,14 @@ class WorkflowProjectAccessTest {
                                                   ParameterizedTypeReference<T> type, Object... args) {
                 lookups.incrementAndGet();
                 assertEquals("Bearer sample-token", entity.getHeaders().getFirst(HttpHeaders.AUTHORIZATION));
-                assertEquals(PROJECT, args[0]);
                 if (outage) throw new ResourceAccessException("permission unavailable");
+                if (url.endsWith("/me")) {
+                    return (ResponseEntity<T>) ResponseEntity.ok(R.ok(workspaces));
+                }
+                if ("marketing".equals(args[0])) {
+                    return (ResponseEntity<T>) ResponseEntity.ok(R.fail(404, "project unavailable"));
+                }
+                assertEquals(PROJECT, args[0]);
                 return (ResponseEntity<T>) ResponseEntity.ok(response);
             }
         }, beans.getBeanProvider(HttpServletRequest.class));
@@ -155,6 +163,37 @@ class WorkflowProjectAccessTest {
         assertEquals(404, assertThrows(BusinessException.class,
                 () -> service.triggerManual("orders", Map.of())).getCode());
         assertEquals(0, submissions.get());
+    }
+
+    @Test
+    void runAccessAlsoChecksTheProjectRecordedAtSubmission() {
+        request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer sample-token");
+        response = R.ok(new ProjectWorkspaceDto(PROJECT, "零售", true, "DEV", List.of("task:develop")));
+        WorkflowDef definition = new WorkflowDef();
+        definition.setProjectId(PROJECT);
+        WorkflowRun run = new WorkflowRun();
+
+        assertDoesNotThrow(() -> access.requireRunAccess(definition, run));
+        run.setProjectGroupId("marketing");
+        assertEquals(404, assertThrows(BusinessException.class,
+                () -> access.requireRunAccess(definition, run)).getCode());
+    }
+
+    @Test
+    void runPageUsesEachProjectsDevelopmentCapabilityAndHonorsTheSelectedProject() {
+        request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer sample-token");
+        response = R.ok(new ProjectWorkspaceDto(PROJECT, "零售", true, "DEV", List.of("task:develop")));
+        workspaces = List.of(response.getData(),
+                new ProjectWorkspaceDto("marketing", "营销", false, "USER", List.of("meta:browse")));
+        assertEquals(List.of(PROJECT), access.runPageScope().projects());
+        assertTrue(access.runPageScope().includeLegacy());
+
+        request.addHeader("X-Project-Group-Id", PROJECT);
+        var selected = access.runPageScope();
+        assertEquals(List.of(PROJECT), selected.projects());
+        assertFalse(selected.includeLegacy());
+        outage = true;
+        assertEquals(5000, assertThrows(BusinessException.class, access::runPageScope).getCode());
     }
 
     private RunRequest day() {

@@ -8,6 +8,7 @@ import com.datakhaos.workflow.flink.FlinkEventTimeSample;
 import com.datakhaos.workflow.flink.FlinkCheckpointView;
 import com.datakhaos.workflow.flink.FlinkMetricsView;
 import com.datakhaos.workflow.service.FlinkDeploymentService;
+import com.datakhaos.workflow.service.FlinkLineageService;
 import com.datakhaos.workflow.runner.FlinkCheckpointMonitor.AlertHistory;
 import com.datakhaos.workflow.runner.FlinkPressureMonitor;
 import com.datakhaos.workflow.runner.FlinkKafkaMonitor;
@@ -55,6 +56,12 @@ public class FlinkDeploymentController {
     @PostMapping("/runs/{runId}/refresh")
     public R<FlinkRunView> refresh(@PathVariable String projectId, @PathVariable String id, @PathVariable String runId) {
         return R.ok(runs.refresh(projectId, id, runId));
+    }
+
+    @GetMapping("/runs/{runId}/lineage")
+    public R<FlinkLineageService.RunView> lineage(@PathVariable String projectId, @PathVariable String id,
+                                                  @PathVariable String runId) {
+        return R.ok(runs.runLineage(projectId, id, runId));
     }
 
     @GetMapping("/runs/{runId}/checkpoint-alerts")

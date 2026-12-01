@@ -22,6 +22,7 @@ import com.datakhaos.workflow.flink.FlinkRunView;
 import com.datakhaos.workflow.flink.FlinkRuntimeClient;
 import com.datakhaos.workflow.flink.FlinkRuntimeClient.EngineJob;
 import com.datakhaos.workflow.flink.FlinkRuntimeClient.RuntimeFailure;
+import com.datakhaos.workflow.flink.FlinkRuntimeClient.SubmitNotSent;
 import com.datakhaos.workflow.mapper.FlinkAssetMapper;
 import com.datakhaos.workflow.runner.FlinkCheckpointMonitor;
 import com.datakhaos.workflow.runner.FlinkPressureMonitor;
@@ -30,6 +31,7 @@ import com.datakhaos.workflow.runner.FlinkEventTimeMonitor;
 import com.datakhaos.workflow.runner.FlinkCheckpointMonitor.AlertHistory;
 import com.datakhaos.workflow.mapper.FlinkDeploymentMapper;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
@@ -41,6 +43,7 @@ import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class FlinkDeploymentService {
     private static final String DEVELOP = "task:develop";
     private static final String SCHEDULE = "task:schedule";
@@ -71,8 +74,12 @@ public class FlinkDeploymentService {
         var page = runs.selectPage(new Page<>(current, size), Wrappers.<FlinkDeployment>lambdaQuery()
                 .eq(FlinkDeployment::getProjectId, project).eq(FlinkDeployment::getAssetId, assetId)
                 .orderByDesc(FlinkDeployment::getCreateTime, FlinkDeployment::getId));
-        return new RunPage(asset.getKind() == Kind.JAR_JOB ? runtime.jarEnabled(project) : runtime.enabled(project), PageResult.of(page.getCurrent(), page.getSize(), page.getTotal(),
-                page.getRecords().stream().map(FlinkRunView::of).toList()));
+        FlinkDeployment active = runs.selectOne(Wrappers.<FlinkDeployment>lambdaQuery()
+                .eq(FlinkDeployment::getProjectId, project).eq(FlinkDeployment::getActiveAssetId, assetId));
+        boolean enabled = asset.getKind() == Kind.JAR_JOB ? runtime.jarEnabled(project) : runtime.enabled(project);
+        return new RunPage(enabled, PageResult.of(page.getCurrent(), page.getSize(), page.getTotal(),
+                page.getRecords().stream().map(FlinkRunView::of).toList()),
+                active == null ? null : FlinkRunView.of(active));
     }
 
     public SqlValidation validateSql(String project, String assetId, int version) {
@@ -176,10 +183,19 @@ public class FlinkDeploymentService {
         }
         String recoveryPath = source == null ? null : source.getSavepointPath();
         if (!jar && lineage != null) {
-            // 血缘跟随真实运行记录；解析失败已在服务内降级，不影响提交。
-            lineage.record(project, assetId, version, run.getId());
+            try {
+                lineage.record(project, job, run.getId());
+            } catch (RuntimeException e) {
+                log.warn("记录 Flink 运行血缘失败 runId={}", run.getId(), e);
+            }
         }
         return jar ? executeJar(run, job.definition(), recoveryPath) : execute(run, script, recoveryPath);
+    }
+
+    public FlinkLineageService.RunView runLineage(String project, String assetId, String runId) {
+        authorize(project, DEVELOP);
+        FlinkDeployment run = find(project, assetId, runId);
+        return lineage.runView(project, assetId, run.getVersionNumber(), run.getId());
     }
 
     private FlinkRunView executeJar(FlinkDeployment run, FlinkDefinition job, String recoveryPath) {
@@ -226,13 +242,22 @@ public class FlinkDeploymentService {
             run.setState(State.SUBMITTING);
             run.setRowVersion(run.getRowVersion() + 1);
             close = false;
-            Optional<String> jobId = runtime.insert(session, script.insert(), System.nanoTime() + DISPATCH_BUDGET.toNanos());
+            long dispatchDeadline = System.nanoTime() + DISPATCH_BUDGET.toNanos();
+            String operation = runtime.submitInsert(session, script.insert(), dispatchDeadline);
+            run.setGatewaySessionHandle(session);
+            run.setGatewayOperationHandle(operation);
+            if (!transition(run, State.SUBMITTING, null, null, null)) return reload(run);
+            run.setRowVersion(run.getRowVersion() + 1);
+
+            Optional<String> jobId = runtime.awaitJobId(session, operation, dispatchDeadline);
             if (jobId.isPresent()) {
-                close = true;
-                transition(run, State.SUBMITTED, jobId.get(), null, null);
+                close = transition(run, State.SUBMITTED, jobId.get(), null, null);
             } else {
                 transition(run, State.RECONCILING, null, null, "Flink 提交结果待确认，请刷新运行");
             }
+        } catch (SubmitNotSent e) {
+            close = true;
+            transition(run, State.FAILED, null, null, e.getMessage());
         } catch (RuntimeFailure e) {
             if (run.getState() == State.PREPARING) {
                 transition(run, State.FAILED, null, null, e.getMessage());
@@ -282,7 +307,7 @@ public class FlinkDeploymentService {
         }
         try {
             if (run.getState() == State.STOP_REQUESTED) return refreshStop(run);
-            Optional<EngineJob> observed = observe(run);
+            Optional<EngineJob> observed = observeReceipt(run).or(() -> observe(run));
             if (observed.isPresent()) {
                 EngineJob job = observed.get();
                 if (run.getEngineJobId() != null && !run.getEngineJobId().equals(job.id())) {
@@ -295,7 +320,9 @@ public class FlinkDeploymentService {
                     default -> run.getState() == State.CANCEL_REQUESTED ? State.CANCEL_REQUESTED : State.SUBMITTED;
                 };
                 String message = state == State.SUBMITTED && run.getState() == State.SUBMITTED ? run.getMessage() : null;
-                transition(run, state, job.id(), job.status(), message);
+                if (transition(run, state, job.id(), job.status(), message)) {
+                    closeQuietly(run.getGatewaySessionHandle());
+                }
             } else if (run.getState() == State.SUBMITTING
                     && run.getUpdateTime().isBefore(LocalDateTime.now().minusMinutes(2))) {
                 transition(run, State.RECONCILING, null, null, "Flink 提交结果待确认，请刷新运行");
@@ -304,6 +331,29 @@ public class FlinkDeploymentService {
         } catch (RuntimeFailure e) {
             throw new BusinessException(ResultCode.SYSTEM_ERROR, e.getMessage());
         }
+    }
+
+    private Optional<EngineJob> observeReceipt(FlinkDeployment run) {
+        if (run.getEngineJobId() != null || run.getGatewaySessionHandle() == null || run.getGatewayOperationHandle() == null) {
+            return Optional.empty();
+        }
+        Optional<String> id;
+        try {
+            id = runtime.submittedJobId(run.getGatewaySessionHandle(), run.getGatewayOperationHandle());
+        } catch (RuntimeFailure e) {
+            // A lost Gateway session can still correspond to a running job.
+            return Optional.empty();
+        }
+        return id.map(jobId -> {
+            EngineJob job;
+            try {
+                job = runtime.job(jobId);
+            } catch (RuntimeFailure e) {
+                return new EngineJob(jobId, "UNKNOWN");
+            }
+            if (!jobId.equals(job.id())) throw new RuntimeFailure("Flink 返回的运行 ID 不匹配");
+            return job;
+        });
     }
 
     public AlertHistory checkpointAlerts(String project, String assetId, String id) {
@@ -526,11 +576,14 @@ public class FlinkDeploymentService {
 
     private boolean update(FlinkDeployment run, State state, String jobId, String engineState, String message,
                            String triggerId, String path) {
+        boolean keepReceipt = state == State.SUBMITTING || state == State.RECONCILING;
         return runs.update(null, Wrappers.<FlinkDeployment>lambdaUpdate()
                 .eq(FlinkDeployment::getId, run.getId()).eq(FlinkDeployment::getRowVersion, run.getRowVersion())
                 .set(FlinkDeployment::getRowVersion, run.getRowVersion() + 1)
                 .set(FlinkDeployment::getState, state).set(FlinkDeployment::getEngineJobId, jobId)
                 .set(FlinkDeployment::getEngineState, engineState).set(FlinkDeployment::getMessage, message)
+                .set(FlinkDeployment::getGatewaySessionHandle, keepReceipt ? run.getGatewaySessionHandle() : null)
+                .set(FlinkDeployment::getGatewayOperationHandle, keepReceipt ? run.getGatewayOperationHandle() : null)
                 .set(FlinkDeployment::getSavepointTriggerId, triggerId).set(FlinkDeployment::getSavepointPath, path)
                 .set(FlinkDeployment::getActiveAssetId, state.terminal() ? null : run.getAssetId())
                 .set(FlinkDeployment::getUpdateTime, LocalDateTime.now())) == 1;
@@ -593,5 +646,5 @@ public class FlinkDeploymentService {
 
     public record SqlValidation(int version, String mode, int statementCount) {}
 
-    public record RunPage(boolean enabled, PageResult<FlinkRunView> page) {}
+    public record RunPage(boolean enabled, PageResult<FlinkRunView> page, FlinkRunView activeRun) {}
 }

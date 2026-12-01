@@ -56,19 +56,19 @@ SQL 编辑采用全屏工作台。左侧搜索项目下的实时和离线 SQL �
 
 进入 **作业开发 → Flink SQL 作业**，可查看当前版本的运行，或从历史版本选择指定版本。具备项目开发和调度权限的成员可以提交运行。管理员通过部署配置将一个项目绑定到专用 SQL Gateway 和 JobManager REST。默认关闭。SQL Gateway 只接收该项目审核信任的开发人员提交的 SQL。专用运行环境使用独立身份、连接器、制品访问和网络范围。
 
-首版接收会话内的 `CREATE TEMPORARY TABLE/VIEW/FUNCTION`、受支持的 `SET` 和最后一条 `INSERT INTO`。在现有历史版本界面可查看运行记录、引擎 Job ID 和最新状态。集群绑定确认后，在 workflow 服务配置 `FLINK_RUN_PROJECT_ID`、`FLINK_RUN_SQL_GATEWAY`（如 `http://flink-sql-gateway:8083`）和 `FLINK_RUN_JOBMANAGER`（如 `http://flink-jobmanager:8081`）。先执行 `db/migrate-flink-deployment.sql`。
+首版接收会话内的 `CREATE TEMPORARY TABLE/VIEW/FUNCTION`、受支持的 `SET` 和最后一条 `INSERT INTO`。在现有历史版本界面可查看运行记录、引擎 Job ID 和最新状态。集群绑定确认后，在 workflow 服务配置 `FLINK_RUN_PROJECT_ID`、`FLINK_RUN_SQL_GATEWAY`（如 `http://flink-sql-gateway:8083`）和 `FLINK_RUN_JOBMANAGER`（如 `http://flink-jobmanager:8081`）。已有库需先有 `flink_deployment` 表，再应用 [Flink 回执迁移](../../db/migrate-flink-submission-recovery.sql)。[部署命令](../deployment.md#工作流外部恢复与-flink-回执升级)
 
 接口以 `/api/workflow/flink/projects/{projectId}/assets/{id}` 为根：
 
 | 方法 | 输入与结果 |
 | --- | --- |
-| `GET /runs` | 分页查看作业版本、提交人、状态和引擎 Job ID，返回项目提交功能是否启用。 |
+| `GET /runs` | 分页查看作业版本、提交人、状态和引擎 Job ID，同时返回项目提交能力和独立于分页的 `activeRun`。 |
 | `POST /versions/{version}/validate` | 由项目数据开发成员校验已保存的 SQL 版本。成功返回版本、执行模式和脚本语句数。 |
 | `POST /versions/{version}/runs` | 请求体 `requestId` 为 UUID。先登记运行，同键同版本重试复用原记录。同一作业只允许一条未终止运行。 |
-| `POST /runs/{runId}/refresh` | 按已知 Job ID 或唯一运行名称回查并记录状态。 |
+| `POST /runs/{runId}/refresh` | 按已知 Job ID 查询，SQL 运行缺少 Job ID 时先查已保存的 Gateway 回执，再按唯一运行名称回查。 |
 | `POST /runs/{runId}/cancel` | 向已确认的引擎 Job ID 发送取消请求，再通过刷新确认终态。 |
 
-提交前准备失败可以新开请求。发送 INSERT 后结果不明确时进入待核查，保留活动运行锁，通过集群回查补齐。引擎失联时保留上一次确认的状态。集群地址配置变化后，已有运行需要恢复原绑定才能继续处置。定时调度、发布审批和批次参数留在后续交付。 [SQL Gateway REST](https://nightlies.apache.org/flink/flink-docs-release-1.20/docs/dev/table/sql-gateway/rest/) · [JobManager REST](https://nightlies.apache.org/flink/flink-docs-release-1.20/docs/ops/rest_api/)
+提交前准备失败可以新开请求。SQL Gateway 返回提交回执后，平台先保存会话及操作 ID，再等待 Job ID。结果不明确时进入待核查并保留活动运行锁。点击「刷新」读取原请求的回执。会话过期或未收到回执时，按运行名称查询 JobManager。Job ID 确认后清除回执并更新运行状态。同一请求重发返回已有运行。集群地址配置变化后，已有运行需要恢复原绑定才能继续处置。 [SQL Gateway REST](https://nightlies.apache.org/flink/flink-docs-release-1.20/docs/dev/table/sql-gateway/rest/) · [JobManager REST](https://nightlies.apache.org/flink/flink-docs-release-1.20/docs/ops/rest_api/)
 
 ### 上线前校验与真实引擎验收
 

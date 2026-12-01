@@ -33,14 +33,16 @@
 
 ### 1.4 落库
 
-- `flink_table_lineage`：按「作业 + 版本」保存，版本不可变所以整体替换。
-- 两端都有资产时，回写 `meta_table_lineage`（`relation_type = FLINK`，幂等去重）。
-- 作业提交时跟随 `FlinkDeploymentService.submit` 记录一次；解析失败不影响提交。
+- `flink_table_lineage` 保存版本解析结果和每次运行提交时的快照。同版本可关联多次运行，手动刷新仅更新版本解析结果。
+- 两端都有资产时，回写 `meta_table_lineage`，按 `FLINK` 关系去重。按表名查找资产沿用调用方的数据目录可见范围。
+- 作业提交时记录该运行使用的版本和表级血缘。解析失败时继续提交，历史运行查询返回可用的快照。
 
 ### 1.5 接口与入口
 
 - `GET /api/workflow/flink/projects/{p}/assets/{id}/versions/{v}/lineage`（首次自动解析）
 - `POST .../lineage/refresh`（手动重新解析）
+- `GET /api/workflow/flink/projects/{p}/assets/{id}/runs/{runId}/lineage` 返回 `runId` 和 `lineage`，其中包含提交时的作业版本、资产节点与数据流向。项目开发权限与运行记录入口一致。
+- 存量运行可查询迁移前仍保留的快照。缺少快照的运行返回作业版本和空图。
 - 前端 `JobSqlWorkspace` 工具栏「血缘」按钮 + 弹窗。
 
 ## 2. 调度执行层（参考 DolphinScheduler 领取模型）
@@ -86,5 +88,6 @@
 ## 4. 迁移脚本
 
 - `db/migrate-flink-lineage.sql`：`flink_table_lineage` 表。
+- 存量 MySQL 在升级 workflow 服务前执行 `db/migrate-flink-run-lineage.sql`。迁移保留已有版本和运行记录，可重复执行。新环境由 Compose 初始化。
 - `db/migrate-schedule-claim.sql`：调度字段与索引。
 - `db/mysql-init.sql` / `db/init.sql`：同步补齐 `schedule_job` 新字段（新装库）。
