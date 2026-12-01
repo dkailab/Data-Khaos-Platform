@@ -140,6 +140,19 @@ public class DatasourceApiClient {
      * 数据源服务详情接口返回类型字段 dsType（兼容 type）。
      */
     public String datasourceType(String dsId) {
+        Map<String, Object> details = datasourceDetails(dsId);
+        Object type = details.get("dsType");
+        if (type == null) type = details.get("type");
+        return type == null ? null : String.valueOf(type).toUpperCase();
+    }
+
+    /** 返回查询连接的配置库名，供未显式限定库名的 SQL 校验权限。 */
+    public String datasourceDatabase(String dsId) {
+        Object database = datasourceDetails(dsId).get("databaseName");
+        return database instanceof String name && !name.isBlank() ? name : null;
+    }
+
+    private Map<String, Object> datasourceDetails(String dsId) {
         try {
             ResponseEntity<R<Map<String, Object>>> resp = restTemplate.exchange(
                     SERVICE_URL + "/{id}", HttpMethod.GET, null,
@@ -147,14 +160,12 @@ public class DatasourceApiClient {
                     }, dsId);
             R<Map<String, Object>> r = resp.getBody();
             if (r != null && r.getCode() == 0 && r.getData() != null) {
-                Object t = r.getData().get("dsType");
-                if (t == null) t = r.getData().get("type");
-                return t == null ? null : String.valueOf(t).toUpperCase();
+                return r.getData();
             }
         } catch (Exception e) {
-            log.warn("查询数据源类型失败: {}", e.getMessage());
+            log.warn("查询数据源详情失败: {}", e.getMessage());
         }
-        return null;
+        return Map.of();
     }
 
     /**

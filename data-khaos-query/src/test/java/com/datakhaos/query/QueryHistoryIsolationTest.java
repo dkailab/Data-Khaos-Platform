@@ -30,6 +30,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.sql.Statement;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static com.datakhaos.common.constant.CommonConstants.HEADER_ROLES;
@@ -48,6 +50,7 @@ class QueryHistoryIsolationTest {
             """;
 
     private final ObjectMapper json = new ObjectMapper();
+    private final QueryProperties properties = new QueryProperties();
     private SqlSession session;
     private MockMvc mvc;
 
@@ -79,6 +82,11 @@ class QueryHistoryIsolationTest {
 
         DatasourceApiClient datasource = new DatasourceApiClient(null) {
             @Override
+            public String datasourceDatabase(String datasourceId) {
+                return "warehouse";
+            }
+
+            @Override
             public R<QueryResult> executeRaw(String datasourceId, String sql) {
                 return R.ok(new QueryResult());
             }
@@ -88,9 +96,17 @@ class QueryHistoryIsolationTest {
             public UserPermissionDto getUserPermission(String userId) {
                 return new UserPermissionDto();
             }
+
+            @Override
+            public List<Map<String, Object>> getUserTablePermissions(String userId) {
+                return "alice".equals(userId)
+                        ? List.of(Map.of("datasourceId", "sample", "databaseName", "warehouse",
+                                "tableName", "orders", "permissionType", "SELECT"))
+                        : List.of();
+            }
         };
         QueryService service = new QueryService(session.getMapper(QueryHistoryMapper.class),
-                datasource, permissions, new QueryProperties());
+                datasource, permissions, properties);
         mvc = MockMvcBuilders.standaloneSetup(new QueryController(service))
                 .addFilters(new MetadataContextFilter())
                 .setControllerAdvice(new GlobalExceptionHandler())
@@ -165,6 +181,27 @@ class QueryHistoryIsolationTest {
 
         assertEquals(4, body(get(HISTORY).header(HEADER_USER_ID, "alice")).at("/data/total").asInt());
         assertEquals(1, body(get(HISTORY).header(HEADER_USER_ID, "bob")).at("/data/total").asInt());
+    }
+
+    @Test
+    void queryTablePermissionsUseExplicitGrantsAndTheExecutionDatabase() throws Exception {
+        properties.setPermissionCheckEnabled(true);
+        String query = """
+                {"datasourceId":"sample","databaseName":"selection","sql":"SELECT order_id FROM orders"}
+                """;
+        assertEquals(0, execute("alice", query).path("code").asInt(-1));
+        assertEquals(403, execute("bob", query).path("code").asInt());
+        assertEquals(0, execute("alice", """
+                {"datasourceId":"sample","sql":"SELECT order_id FROM `warehouse`.`orders`"}
+                """).path("code").asInt(-1));
+        assertEquals(403, execute("alice", """
+                {"datasourceId":"sample","sql":"SELECT o.order_id FROM orders o JOIN invoices i ON o.order_id = i.order_id"}
+                """).path("code").asInt());
+    }
+
+    private JsonNode execute(String actor, String query) throws Exception {
+        return body(post("/api/query/execute").header(HEADER_USER_ID, actor)
+                .contentType("application/json").content(query));
     }
 
     private JsonNode body(MockHttpServletRequestBuilder request) throws Exception {

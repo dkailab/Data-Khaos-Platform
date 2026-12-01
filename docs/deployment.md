@@ -90,6 +90,8 @@ docker compose -f docker/docker-compose.yml exec -T mysql \
 
 `POST /api/query/jobs` 接收 `requestId`（UUID）、`datasourceId`、可选的 `databaseName` 和一条普通 `SELECT`。相同账号和请求标识重复提交返回原任务，改动参数后需用新标识。用 `GET /api/query/jobs` 分页筛选，`GET /api/query/jobs/{id}` 读取状态，`GET /api/query/jobs/{id}/result` 读取成功结果，`POST /api/query/jobs/{id}/cancel` 取消。所有接口按当前登录用户访问其个人任务。
 
+在 query 服务设置 `PERMISSION_CHECK=true` 可开启同步和后台 `SELECT` 的表权限校验。每张引用表均需显式 `SELECT` 或 `ALL` 授权。SQL 里省略库名时使用数据源配置的默认库。后台任务在真正执行时以提交者身份校验，权限被拒的任务进入 `FAILED` 且无可读结果。受管物化预览同时核对目标表授权和质量发布证据。
+
 每个查询服务实例同时运行最多两个后台任务。等待超过 15 分钟的任务标记失败。执行中断后，超过 10 分钟的运行标记失败并可手动重提。结果沿用数据源的返回行数限制，任务最多留存 1 MiB 的结果，保留 24 小时。任务记录保留 30 天。
 
 #### 查询用量

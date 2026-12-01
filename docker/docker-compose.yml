@@ -248,6 +248,7 @@ services:
       <<: *app-env
       # 发布审批门禁：true 时发布必须存在绑定当前 revision 的已通过审批；默认关闭保持存量流程
       DATA_KHAOS_WAREHOUSE_APPROVAL_REQUIRED: "${DATA_KHAOS_WAREHOUSE_APPROVAL_REQUIRED:-false}"
+      PERMISSION_CHECK: "${PERMISSION_CHECK:-false}"
 
   # ---------- 可视化引擎 ----------
   visual:

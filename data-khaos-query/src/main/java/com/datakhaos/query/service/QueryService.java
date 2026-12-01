@@ -23,10 +23,18 @@ import com.datakhaos.query.entity.QueryHistory;
 import com.datakhaos.query.mapper.QueryHistoryMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.sf.jsqlparser.JSQLParserException;
+import net.sf.jsqlparser.parser.CCJSqlParserUtil;
+import net.sf.jsqlparser.schema.Table;
+import net.sf.jsqlparser.statement.Statement;
+import net.sf.jsqlparser.statement.select.Select;
+import net.sf.jsqlparser.util.TablesNamesFinder;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -63,13 +71,11 @@ public class QueryService {
         // 1. 本地 SQL 审核
         String sql = SqlAuditUtil.audit(request.getSql());
 
-        // 2. 行/列权限 SQL 改写
-        sql = applyPermissionRewrite(sql, userId, permissions);
-
-        // 3. 可选表权限校验
-        if (properties.isPermissionCheckEnabled() && StrUtil.isNotBlank(userId) && !MetadataHolder.isSuperAdmin()) {
-            checkTablePermission(request, sql, userId, permissions);
+        // 先校验原 SQL 的表引用，再应用行列策略。
+        if (properties.isPermissionCheckEnabled() && !MetadataHolder.isSuperAdmin()) {
+            checkTablePermissions(request, sql, userId, datasource, permissions);
         }
+        sql = applyPermissionRewrite(sql, userId, permissions);
 
         // 4. 调用数据源服务执行（服务端二次审核）
         long start = System.currentTimeMillis();
@@ -178,9 +184,69 @@ public class QueryService {
 
     // ---------- 私有方法 ----------
 
-    /** 表权限校验：仅当能从 SQL 中识别出简单 FROM 表时执行 */
-    private void checkTablePermission(QueryExecuteRequest request, String sql, String userId,
-                                      PermissionApiClient permissions) {
+    private void checkTablePermissions(QueryExecuteRequest request, String sql, String userId,
+                                       DatasourceApiClient datasource, PermissionApiClient permissions) {
+        Statement statement;
+        try {
+            statement = CCJSqlParserUtil.parse(sql);
+        } catch (JSQLParserException e) {
+            throw new BusinessException(ResultCode.VALIDATE_FAILED, "无法解析 SQL 并核对表权限");
+        }
+        if (!(statement instanceof Select)) {
+            checkNonSelectPermission(request, sql, userId, permissions);
+            return;
+        }
+        Map<String, Table> byName = new LinkedHashMap<>();
+        List<Table> tables = new TablesNamesFinder() {
+            @Override
+            protected String extractTableName(Table table) {
+                String name = super.extractTableName(table);
+                byName.putIfAbsent(name, table);
+                return name;
+            }
+        }.getTableList(statement).stream().map(byName::get).toList();
+        if (tables.isEmpty()) {
+            return;
+        }
+        String sourceId = request.getDatasourceId();
+        String defaultDatabase = tables.stream().anyMatch(table -> table.getSchemaName() == null)
+                ? datasource.datasourceDatabase(sourceId) : null;
+        List<Map<String, Object>> grants = permissions.getUserTablePermissions(userId);
+        for (Table table : tables) {
+            String database = table.getSchemaName() == null ? defaultDatabase : unquote(table.getSchemaName());
+            String tableName = unquote(table.getName());
+            if ((table.getDatabase() != null && StrUtil.isNotBlank(table.getDatabase().getDatabaseName()))
+                    || grants.stream().noneMatch(grant -> allowsSelect(grant, sourceId, database, tableName))) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "没有对表 " + table.getFullyQualifiedName() + " 的查询权限");
+            }
+        }
+    }
+
+    private static boolean allowsSelect(Map<String, Object> grant, String sourceId, String database, String table) {
+        Object operation = grant.get("permissionType");
+        return ("SELECT".equalsIgnoreCase(String.valueOf(operation)) || "ALL".equalsIgnoreCase(String.valueOf(operation)))
+                && matches(grant.get("datasourceId"), sourceId)
+                && matches(grant.get("databaseName"), database)
+                && matches(grant.get("tableName"), table);
+    }
+
+    private static boolean matches(Object grantValue, String value) {
+        return grantValue == null || "".equals(grantValue) || grantValue.equals(value);
+    }
+
+    private static String unquote(String identifier) {
+        char first = identifier.charAt(0);
+        char last = identifier.charAt(identifier.length() - 1);
+        if (identifier.length() > 1 && ((first == last && (first == '"' || first == '`'))
+                || (first == '[' && last == ']'))) {
+            return identifier.substring(1, identifier.length() - 1)
+                    .replace("" + last + last, String.valueOf(last));
+        }
+        return identifier;
+    }
+
+    private void checkNonSelectPermission(QueryExecuteRequest request, String sql, String userId,
+                                          PermissionApiClient permissions) {
         Pattern fromPattern = Pattern.compile(
                 "\\bFROM\\s+([a-zA-Z_][\\w$]*(?:\\.[a-zA-Z_][\\w$]*)*)",
                 Pattern.CASE_INSENSITIVE);
