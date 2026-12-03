@@ -2,7 +2,7 @@ package com.datakhaos.query.controller;
 
 import com.datakhaos.common.model.R;
 import com.datakhaos.query.dto.MaterializationStatus;
-import com.datakhaos.query.dto.OrderRegionGmv;
+import com.datakhaos.query.api.model.OrderRegionGmv;
 import com.datakhaos.query.service.MaterializationQueryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -30,7 +30,7 @@ public class WarehouseQueryController {
     }
 
     @Operation(summary = "查询指定业务日的已发布地区成交额")
-    @GetMapping("/api/data/v1/order-region-gmv")
+    @GetMapping(OrderRegionGmv.PATH)
     public R<OrderRegionGmv> orderRegionGmv(@RequestParam String bizDate, HttpServletResponse response) {
         response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
         return R.ok(materializations.orderRegionGmv(bizDate));

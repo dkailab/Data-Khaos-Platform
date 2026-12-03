@@ -20,4 +20,9 @@ public class DrillRequest implements Serializable {
 
     /** 分析板独立筛选 JSON（可选，下钻时叠加） */
     private String filters;
+
+    /** 受管看板当前数据点的业务日与发布 ID。 */
+    private String bizDate;
+
+    private String publicationId;
 }

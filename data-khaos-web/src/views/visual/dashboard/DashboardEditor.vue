@@ -528,7 +528,7 @@
         <el-empty v-else-if="!drillLoading" description="暂无明细" :image-size="60" />
       </div>
       <template #footer>
-        <el-button :icon="Download" @click="exportDrill">导出</el-button>
+        <el-button :icon="Download" :disabled="drillLoading || !drillResult" :loading="drillExporting" @click="exportDrill">导出</el-button>
         <el-button type="primary" @click="drillDialog = false">关闭</el-button>
       </template>
     </el-dialog>
@@ -558,7 +558,8 @@ import {
 import ChartRenderer from '@/components/chart/ChartRenderer.vue'
 import {
   createBoard, createDashboard, dashboardVersions, deleteBoard, deleteItem, drillItem, executeItem,
-  getDashboard, listBoards, listDashboardItems, publishDashboard, saveItem, updateBoard, updateDashboard,
+  exportOrderDrill, getDashboard, isOrderDashboardItem, itemDrillRequest, listBoards, listDashboardItems,
+  publishDashboard, saveItem, updateBoard, updateDashboard, type ItemDrillRequest,
 } from '@/api/visual'
 import { pageDatasets as fetchDatasets } from '@/api/dataset'
 import type {
@@ -884,10 +885,12 @@ async function refreshItem(item: VisualDashboardItem) {
   loadingItems[item.id] = true
   try {
     // TODO: 根据数据集和维度指标构建查询
-    if (item.datasourceId && item.querySql) {
+    if (isOrderDashboardItem(item) || (item.datasourceId && item.querySql)) {
       results[item.id] = await executeItem(item.id)
     }
-  } catch { /* ignore */ } finally {
+  } catch {
+    delete results[item.id]
+  } finally {
     loadingItems[item.id] = false
   }
 }
@@ -1100,19 +1103,29 @@ function batchDelete() {
 /* 下钻 */
 const drillDialog = ref(false)
 const drillLoading = ref(false)
+const drillExporting = ref(false)
 const drillTitle = ref('')
 const drillResult = ref<QueryResult>()
+let activeDrill: { id: string; request: ItemDrillRequest } | undefined
 const drillColumns = computed(() => (drillResult.value?.columns || []).map((c) => c.columnName ?? ''))
 
 async function onDrill(item: VisualDashboardItem, payload: { column: string; value: string }) {
   if (!item.id) return
+  const request = itemDrillRequest(item, results[item.id], payload)
+  const drill = { id: item.id, request }
+  activeDrill = drill
   drillTitle.value = `${item.title} · ${payload.column} = ${payload.value}`
   drillDialog.value = true
   drillLoading.value = true
   drillResult.value = undefined
-  try { drillResult.value = await drillItem(item.id, { column: payload.column, value: payload.value }) }
-  catch { drillDialog.value = false }
-  finally { drillLoading.value = false }
+  try {
+    const result = await drillItem(item.id, request)
+    if (activeDrill === drill) drillResult.value = result
+  } catch {
+    if (activeDrill === drill) drillDialog.value = false
+  } finally {
+    if (activeDrill === drill) drillLoading.value = false
+  }
 }
 
 function resultToCSV(result: QueryResult): string {
@@ -1125,7 +1138,23 @@ function downloadCSV(content: string, filename: string) {
   const blob = new Blob(['\ufeff' + content], { type: 'text/csv;charset=utf-8;' })
   const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = filename; a.click(); URL.revokeObjectURL(url)
 }
-function exportDrill() { if (drillResult.value) downloadCSV(resultToCSV(drillResult.value), `${drillTitle.value}.csv`) }
+async function exportDrill() {
+  const drill = activeDrill
+  if (!drillResult.value || !drill) return
+  if (!drill.request.publicationId) {
+    downloadCSV(resultToCSV(drillResult.value), `${drillTitle.value}.csv`)
+    return
+  }
+  drillExporting.value = true
+  try {
+    const csv = await exportOrderDrill(drill.id, drill.request)
+    if (activeDrill === drill) downloadCSV(csv, `${drillTitle.value}.csv`)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '导出失败')
+  } finally {
+    drillExporting.value = false
+  }
+}
 
 /* 保存/发布 */
 async function saveAll() {
@@ -1198,7 +1227,7 @@ async function loadAll() {
   items.value = (await listDashboardItems(dashboardId.value)) || []
   // 加载结果
   for (const item of items.value) {
-    if (item.datasourceId && item.querySql) await refreshItem(item)
+    if (isOrderDashboardItem(item) || (item.datasourceId && item.querySql)) await refreshItem(item)
   }
 }
 

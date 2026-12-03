@@ -8,7 +8,7 @@ import com.datakhaos.datasource.api.connector.DatasourceApiClient;
 import com.datakhaos.datasource.api.model.QueryResult;
 import com.datakhaos.query.dto.MaterializationPreview;
 import com.datakhaos.query.dto.MaterializationStatus;
-import com.datakhaos.query.dto.OrderRegionGmv;
+import com.datakhaos.query.api.model.OrderRegionGmv;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Qualifier;

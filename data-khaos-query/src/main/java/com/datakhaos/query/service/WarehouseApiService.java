@@ -9,7 +9,7 @@ import com.datakhaos.common.model.PageResult;
 import com.datakhaos.common.model.ResultCode;
 import com.datakhaos.common.security.MetadataHolder;
 import com.datakhaos.permission.api.service.PermissionApiClient;
-import com.datakhaos.query.dto.OrderRegionGmv;
+import com.datakhaos.query.api.model.OrderRegionGmv;
 import com.datakhaos.query.dto.RealtimeReconcile;
 import com.datakhaos.query.dto.WarehouseApiDraft;
 import com.datakhaos.query.entity.WarehouseApiVersion;

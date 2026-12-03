@@ -13,7 +13,7 @@ import com.datakhaos.permission.api.service.PermissionApiClient;
 import com.datakhaos.query.controller.WarehouseApiAppController;
 import com.datakhaos.query.controller.WarehouseApiAuditController;
 import com.datakhaos.query.controller.WarehouseApiController;
-import com.datakhaos.query.dto.OrderRegionGmv;
+import com.datakhaos.query.api.model.OrderRegionGmv;
 import com.datakhaos.query.mapper.WarehouseApiAppMapper;
 import com.datakhaos.query.mapper.WarehouseApiCallAuditMapper;
 import com.datakhaos.query.mapper.WarehouseApiCredentialMapper;

@@ -38,6 +38,7 @@
         <module>data-khaos-pipeline-api</module>
         <module>data-khaos-workflow-api</module>
         <module>data-khaos-approval-api</module>
+        <module>data-khaos-query-api</module>
         <!-- 网关与业务服务 -->
         <module>data-khaos-gateway</module>
         <module>data-khaos-auth</module>
@@ -171,6 +172,11 @@
             <dependency>
                 <groupId>com.datakhaos</groupId>
                 <artifactId>data-khaos-approval-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.datakhaos</groupId>
+                <artifactId>data-khaos-query-api</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>

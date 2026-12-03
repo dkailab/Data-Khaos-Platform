@@ -1,10 +1,10 @@
 # Data Khaos PaaS 实施计划与 AI 交接
 
-维护者 **dkailab**。本轮优先完成 **PR 2 · 离线任务可补数、可重算、质量通过后才发布**。用订单数仓验证调度、管道和治理能一起工作。仓库的其他分层见[架构与边界](architecture.md)，引擎接入顺序见[平台路线图](big-data-platform-roadmap.md)。
+维护者 **dkailab**。本文记录离线订单链路和数仓数据 API 的设计、迁移与复验方法。最新交付顺序从 PaaS 独立部署开始，按平台路线图派发。 [架构与边界](architecture.md) · [当前开发计划](big-data-platform-roadmap.md#开发计划)
 
 ## 当前基线
 
-以 `a3dfc61` 中的实现为规划基线。PR 1 已接通 `JobScheduler → JobExecutor → WorkflowRunner → PipelineNodeExecutor`，可以通过 `scheduleLogId`、`runId`、节点与管道实例定位执行。现有手动触发返回 `R<String>`，工作流异步运行。仓库中的 `db/seed-paas-pr1.sql` 是 MySQL → MySQL 的联调数据。
+PR 2 的历史规划基线为 `a3dfc61`。PR 1 已接通 `JobScheduler → JobExecutor → WorkflowRunner → PipelineNodeExecutor`，可以通过 `scheduleLogId`、`runId`、节点与管道实例定位执行。当时的手动触发返回 `R<String>`，工作流异步运行。仓库中的 `db/seed-paas-pr1.sql` 是 MySQL → MySQL 的联调数据。
 
 下一阶段有三个具体缺口。
 
@@ -54,7 +54,7 @@
 - 重跑行为定义在单个目标分区内。链路中途失败时，已经提交的上游分区允许保留。PR 2C 负责控制后续 ADS 产出。以已关联的管道实例确认超时发生后的提交状态，沿用 PR 1 的未知提交处理。
 - DataX → Hive 的日期过滤、分区覆盖和失败恢复单独在真实环境验收。MySQL 的单库事务语义仅用于该基线。没有 Hive 验收环境时，在交接中把它标为待验证，并附环境依赖与执行命令。
 
-**验收**。种子数据使用合成订单。示例把金额统一为 `DECIMAL`。
+**验收**。下表为早期设计示例。当前种子金额与端到端验收见平台路线图。 [双日订单与质量门禁](big-data-platform-roadmap.md#paas-02-双日订单与质量门禁)
 
 | 业务日期 | 源订单 | 预期 ADS |
 | --- | --- | --- |
@@ -96,7 +96,7 @@
 
 复用 metadata 的资产 ID 和血缘能力。节点声明的表级依赖用于结构血缘，实际的分区发布记录用于追溯。通过现有 mart 指标及 BI 看板展示地区成交额。验收时从看板找到 ADS 分区及其生产运行，再从一次失败运行查看受影响资产。覆盖跨项目访问、查询不到证据、失败后重跑三个路径。前端复用统一产品导航和资产页，不新增独立门户。
 
-后续优先补运维控制台的失败筛选、告警与补数入口，再拿真实 MySQL → Hive 环境完成引擎验收。Spark、Trino、Ranger、CDC 和 PaaS/BI 物理拆仓继续按平台路线图推进。AI 可以先用 PR 3 的运行证据做只读诊断，输出受影响分区、失败原因和证据 ID，实际补数由现有入口执行。
+PaaS、BI 与 BIChat 在同仓内独立构建和部署，跨产品通过网关查询。MySQL → Hive、Spark、Trino、Ranger 和 CDC 根据接入场景安排验收。AI 可用 PR 3 的运行证据做只读诊断，输出受影响分区、失败原因和证据 ID，实际补数由现有入口执行。 [平台路线图](big-data-platform-roadmap.md)
 
 ## PR 4 · 工作流中断恢复与项目任务告警
 
@@ -178,7 +178,7 @@ flowchart LR
 
 ### 下一阶段开发计划
 
-优先用现有订单 ADS 完成一次真实机器调用闭环。当前后端自动化已覆盖 MySQL 模式的 H2、应用凭据和网关鉴权，真实 MySQL、Redis 与完整网关路由仍需串起来验证。沿用同一条订单数据链路，后续把管理台、应用身份和第二个数据契约逐步接进来。
+以下记录 PR A 至 PR D 的原始交付范围和验收条件。真实网关的后续实测见平台路线图中的 API-01 和 API-02。 [历史验收记录](big-data-platform-roadmap.md#本轮进度2026-11-30-至-2026-12-01)
 
 | 顺序 | 交付 | 模块与并行关系 | 完成条件 |
 | --- | --- | --- | --- |
@@ -236,23 +236,6 @@ DK_GATEWAY=http://localhost:8099 DK_PROJECT_ID=pg_001 DK_TOKEN="$dk_test_token" 
 
 样例把城市、元金额、笔数、观测时间和独立推进表的列映射写入版本。调用方可区分 `PRODUCED`、`EMPTY`、`NOT_YET_PRODUCED` 和 `IN_PROGRESS`。顶层 `observedAt` 取该业务日全量结果的最新观测时间，`regions[].observedAt` 保留各地区的观测时间。任一侧截断时，批流对账的 `matched` 为 `false`。
 
-**直接派发给其他 AI**
-
-> 从最新的 `master` 开始，在 Data Khaos 仓库实施本节指定的 PR。先阅读 `AGENTS.md`、对应 PR 和 `docs/data-pipeline.md` 的数仓 API 章节。沿正常网关或页面入口完成开发，复用现有模块和权限。默认从现有服务和本地离线构建开始。交付时给出改动入口、接口样例、迁移顺序、实际执行的验收命令、结果及待联调项。并行时分别派发 PR A 与 PR B，PR C 以 A 的验收脚本为基线。
-
 ## 发给执行 AI
 
-先派发 **PR 2A**。按 `2A → 2B → 2C → 3` 合并，每次给执行者本文件和上一个 PR 的交接结果。把下面任务中的 PR 编号替换为本次要实现的部分。
-
-> 在 Data Khaos 仓库实施 `docs/paas-implementation-plan.md` 中的 **PR 2A**，维护者 dkailab。先检查 Git 状态，阅读适用的 AGENTS.md、本文件和该 PR 的入口代码。按该节输入、输出、边界和验收开发，保留已有用户改动及老接口。遇到现有契约冲突时，优先保持兼容，并把实际对接方式和差异放进交接。只实现本 PR，完成相关模块构建、测试和失败路径验证后提交交接结果。
-
-每份交接按下面格式返回，供下一位直接接续。
-
-```text
-PR 与范围：
-入口与契约：实际路径、DTO、成功和失败响应样例
-数据库：新增字段、约束、迁移命令、旧数据处理
-实测：环境、命令、用例、结果与可核对证据
-未验证项：缺少的环境或数据，以及复验步骤
-下个 PR：调用入口、实际参数、示例 ID 或造数命令
-```
+从平台路线图的 PAAS-01 开始派发。执行订单工作流或数仓 API 回归时，按本文件的对应章节准备迁移、测试数据和授权。 [第一条任务及交接模板](big-data-platform-roadmap.md#交给执行-ai)

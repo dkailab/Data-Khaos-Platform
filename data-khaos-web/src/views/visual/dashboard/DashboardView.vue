@@ -21,6 +21,15 @@
         </div>
       </div>
       <div class="header-right">
+        <el-date-picker
+          v-if="dashboardId === ORDER_DASHBOARD_ID"
+          v-model="bizDate"
+          type="date"
+          value-format="YYYY-MM-DD"
+          aria-label="业务日"
+          :clearable="false"
+          style="width: 148px"
+        />
         <el-button :icon="Refresh" circle size="small" @click="refreshAll" />
         <el-button :icon="theme === 'dark' ? Sunny : Moon" circle size="small" @click="toggleTheme" />
         <el-button :icon="FullScreen" circle size="small" @click="fullscreen = true" />
@@ -39,7 +48,7 @@
           :style="getItemStyle(item)"
         >
           <div class="item-header" :class="{ 'has-title': item.title }">
-            <span class="item-title-text">{{ item.title || getDefaultTitle(item.chartType) }}</span>
+            <span class="item-title-text">{{ displayTitle(item) }}</span>
           </div>
           <div class="item-body">
             <ChartRenderer
@@ -59,7 +68,7 @@
             </ChartRenderer>
             <div v-else class="item-placeholder">
               <el-icon :size="28"><DataAnalysis /></el-icon>
-              <span>数据加载中...</span>
+              <span>{{ item.id && itemErrors[item.id] ? itemErrors[item.id] : '数据加载中...' }}</span>
             </div>
           </div>
         </div>
@@ -75,7 +84,7 @@
         <el-empty v-else-if="!drillLoading" description="暂无明细" :image-size="60" />
       </div>
       <template #footer>
-        <el-button :icon="Download" @click="exportDrill">导出</el-button>
+        <el-button :icon="Download" :disabled="drillLoading || !drillResult" :loading="drillExporting" @click="exportDrill">导出</el-button>
         <el-button type="primary" @click="drillDialog = false">关闭</el-button>
       </template>
     </el-dialog>
@@ -88,12 +97,26 @@ import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-rout
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, DataAnalysis, Download, Edit, FullScreen, Moon, Refresh, Sunny } from '@element-plus/icons-vue'
 import ChartRenderer from '@/components/chart/ChartRenderer.vue'
-import { drillItem, executeItem, getDashboard, listBoards, listDashboardItems } from '@/api/visual'
+import {
+  drillItem, executeItem, exportOrderDrill, getDashboard, isOrderDashboardItem, itemDrillRequest,
+  listBoards, listDashboardItems, ORDER_DASHBOARD_DATE, ORDER_DASHBOARD_ID, type ItemDrillRequest,
+} from '@/api/visual'
 import type { ChartType, DashboardBoard, QueryResult, VisualDashboard, VisualDashboardItem } from '@/types'
 
 const route = useRoute()
 const router = useRouter()
 const dashboardId = ref(route.params.id as string)
+const bizDate = computed({
+  get() {
+    const day = route.query.bizDate
+    return typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : ORDER_DASHBOARD_DATE
+  },
+  set(day: string) {
+    if (day !== bizDate.value) {
+      void router.replace({ query: { ...route.query, bizDate: day }, hash: route.hash })
+    }
+  },
+})
 
 const dashboard = ref<VisualDashboard>({})
 const boards = ref<DashboardBoard[]>([])
@@ -110,12 +133,16 @@ const canvasBg = ref('#f5f7fa')
 
 const loadingItems = reactive<Record<string, boolean>>({})
 const results = reactive<Record<string, QueryResult>>({})
+const itemErrors = reactive<Record<string, string>>({})
+const itemRequests: Record<string, symbol> = {}
 const refreshTimers: Record<string, ReturnType<typeof setInterval>> = {}
 
 const drillDialog = ref(false)
 const drillLoading = ref(false)
+const drillExporting = ref(false)
 const drillTitle = ref('')
 const drillResult = ref<QueryResult>()
+let activeDrill: { id: string; request: ItemDrillRequest } | undefined
 const drillColumns = computed(() => (drillResult.value?.columns || []).map((c) => c.columnName ?? ''))
 
 const canvasEl = ref<HTMLDivElement>()
@@ -172,12 +199,19 @@ function publicationLink(item: VisualDashboardItem, row: Record<string, unknown>
   if (!config?.publicationAssetId) return
   const date = row.stat_date || row.biz_date
   const id = config.runEvidenceColumn === column ? row[column] : undefined
-  if ((!id && column !== 'stat_date') || typeof date !== 'string') return
+  const evidenceField = ['stat_date', 'publication_id', 'quality_snapshot_id'].includes(column)
+  if ((!id && !evidenceField) || typeof date !== 'string') return
   return {
     name: 'AssetDetail',
     params: { tableId: config.publicationAssetId },
     query: { tab: 'publication', bizDate: date, runId: typeof id === 'string' ? id : undefined },
   }
+}
+
+function displayTitle(item: VisualDashboardItem) {
+  const title = item.title || getDefaultTitle(item.chartType)
+  if (!isOrderDashboardItem(item)) return title
+  return item.id === 'it_pr2_03' ? '近两日 GMV' : title.replace('（最近业务日）', '')
 }
 
 function getDefaultTitle(type?: string) {
@@ -217,12 +251,23 @@ async function loadAll() {
 }
 
 async function refreshItem(item: VisualDashboardItem) {
-  if (!item.id || !item.datasourceId || !item.querySql) return
-  loadingItems[item.id] = true
+  const id = item.id
+  const orderItem = isOrderDashboardItem(item)
+  if (!id || (!orderItem && (!item.datasourceId || !item.querySql))) return
+  const request = Symbol(id)
+  itemRequests[id] = request
+  loadingItems[id] = true
+  delete itemErrors[id]
   try {
-    results[item.id] = await executeItem(item.id)
-  } catch { /* ignore */ } finally {
-    loadingItems[item.id] = false
+    const result = await executeItem(id, undefined, orderItem ? bizDate.value : undefined)
+    if (itemRequests[id] === request) results[id] = result
+  } catch (error) {
+    if (itemRequests[id] === request) {
+      delete results[id]
+      itemErrors[id] = error instanceof Error ? error.message : '读取数据失败'
+    }
+  } finally {
+    if (itemRequests[id] === request) loadingItems[id] = false
   }
 }
 
@@ -264,13 +309,21 @@ function goEdit() {
 
 async function onDrill(item: VisualDashboardItem, payload: { column: string; value: string }) {
   if (!item.id) return
-  drillTitle.value = `${item.title} · ${payload.column} = ${payload.value}`
+  const request = itemDrillRequest(item, results[item.id], payload)
+  const drill = { id: item.id, request }
+  activeDrill = drill
+  drillTitle.value = `${displayTitle(item)} · ${payload.column} = ${payload.value}`
   drillDialog.value = true
   drillLoading.value = true
   drillResult.value = undefined
-  try { drillResult.value = await drillItem(item.id, { column: payload.column, value: payload.value }) }
-  catch { drillDialog.value = false }
-  finally { drillLoading.value = false }
+  try {
+    const result = await drillItem(item.id, request)
+    if (activeDrill === drill) drillResult.value = result
+  } catch {
+    if (activeDrill === drill) drillDialog.value = false
+  } finally {
+    if (activeDrill === drill) drillLoading.value = false
+  }
 }
 
 function resultToCSV(result: QueryResult): string {
@@ -287,9 +340,34 @@ function downloadCSV(content: string, filename: string) {
   URL.revokeObjectURL(url)
 }
 
-function exportDrill() {
-  if (drillResult.value) downloadCSV(resultToCSV(drillResult.value), `${drillTitle.value}.csv`)
+async function exportDrill() {
+  const drill = activeDrill
+  if (!drillResult.value || !drill) return
+  if (!drill.request.publicationId) {
+    downloadCSV(resultToCSV(drillResult.value), `${drillTitle.value}.csv`)
+    return
+  }
+  drillExporting.value = true
+  try {
+    const csv = await exportOrderDrill(drill.id, drill.request)
+    if (activeDrill === drill) downloadCSV(csv, `${drillTitle.value}.csv`)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '导出失败')
+  } finally {
+    drillExporting.value = false
+  }
 }
+
+watch(bizDate, () => {
+  activeDrill = undefined
+  drillDialog.value = false
+  drillLoading.value = false
+  drillResult.value = undefined
+  for (const item of items.value.filter(isOrderDashboardItem)) {
+    if (item.id) delete results[item.id]
+    void refreshItem(item)
+  }
+})
 
 watch(fullscreen, () => { nextTick(() => fitCanvas()) })
 watch(activeBoardId, () => {

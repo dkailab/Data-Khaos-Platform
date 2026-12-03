@@ -20,6 +20,7 @@ import com.datakhaos.permission.api.service.PermissionApiClient;
 import com.datakhaos.visual.dto.AdhocExecuteResponse;
 import com.datakhaos.visual.dto.AdhocQueryRequest;
 import com.datakhaos.visual.dto.AdhocSaveRequest;
+import com.datakhaos.visual.dto.DrillRequest;
 import com.datakhaos.visual.dto.SaveAsItemRequest;
 import com.datakhaos.visual.entity.VisualAdhocHistory;
 import com.datakhaos.visual.entity.VisualAdhocQuery;
@@ -63,6 +64,7 @@ public class VisualService {
     private final VisualAdhocHistoryMapper adhocHistoryMapper;
     private final PermissionApiClient permissionApiClient;
     private final ObjectMapper objectMapper;
+    private final OrderDashboardService orders;
 
     /** 即席查询结果行数上限（防止大结果集拖垮前端/网络） */
     @Value("${visual.adhoc.max-rows:10000}")
@@ -364,10 +366,10 @@ public class VisualService {
     // ==================== 数据执行 ====================
 
     /** 执行组件查询（可选传入分析板独立筛选 JSON，优先级高于全局筛选） */
-    public QueryResult executeItem(String itemId, String filtersJson) {
-        VisualDashboardItem item = itemMapper.selectById(itemId);
-        if (item == null) {
-            throw new BusinessException(ResultCode.NOT_FOUND, "组件不存在: " + itemId);
+    public QueryResult executeItem(String itemId, String filtersJson, String bizDate) {
+        VisualDashboardItem item = requireItem(itemId);
+        if (orders.supports(item)) {
+            return orders.execute(item, bizDate);
         }
         if (StrUtil.isBlank(item.getDatasourceId()) || StrUtil.isBlank(item.getQuerySql())) {
             throw new BusinessException("组件未配置数据源或查询SQL");
@@ -682,11 +684,14 @@ public class VisualService {
      * 优先使用组件配置的 drillSql（明细/次级聚合口径），否则回退到组件原查询SQL；
      * 将点击的维度列=值作为 WHERE 条件注入，再叠加分析板独立筛选。
      */
-    public QueryResult drillItem(String itemId, String column, String value, String filtersJson) {
-        VisualDashboardItem item = itemMapper.selectById(itemId);
-        if (item == null) {
-            throw new BusinessException(ResultCode.NOT_FOUND, "组件不存在: " + itemId);
+    public QueryResult drillItem(String itemId, DrillRequest request) {
+        VisualDashboardItem item = requireItem(itemId);
+        if (orders.supports(item)) {
+            return orders.drill(request);
         }
+        String column = request.getColumn();
+        String value = request.getValue();
+        String filtersJson = request.getFilters();
         if (StrUtil.isBlank(item.getDatasourceId()) || (StrUtil.isBlank(item.getQuerySql()) && StrUtil.isBlank(item.getDrillSql()))) {
             throw new BusinessException("组件未配置数据源或查询SQL");
         }
@@ -705,6 +710,21 @@ public class VisualService {
             sql = "SELECT * FROM (" + sql + ") t WHERE " + String.join(" AND ", where);
         }
         return executeOnDataSource(item.getDatasourceId(), sql);
+    }
+
+    public String exportOrderDrill(String itemId, DrillRequest request) {
+        if (!orders.supports(requireItem(itemId))) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "该组件没有已发布的下钻结果");
+        }
+        return toCsv(orders.drill(request));
+    }
+
+    private VisualDashboardItem requireItem(String itemId) {
+        VisualDashboardItem item = itemMapper.selectById(itemId);
+        if (item == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "组件不存在: " + itemId);
+        }
+        return item;
     }
 
     private QueryResult executeOnDataSource(String datasourceId, String sql) {

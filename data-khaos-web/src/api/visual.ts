@@ -53,14 +53,53 @@ export function deleteItem(id: string) {
 }
 
 /** 执行组件查询（可选传分析板独立筛选 JSON） */
-export function executeItem(id: string, filters?: string) {
-  const params = filters ? { filters } : undefined
+export function executeItem(id: string, filters?: string, bizDate?: string) {
+  const params = { filters, bizDate }
   return post<QueryResult>(`/visual/item/${id}/execute`, undefined, { params })
 }
 
+export const ORDER_DASHBOARD_ID = 'dash_pr2_region_gmv'
+export const ORDER_DASHBOARD_DATE = '2026-11-18'
+
+export function isOrderDashboardItem(item: VisualDashboardItem) {
+  return item.dashboardId === ORDER_DASHBOARD_ID && /^it_pr2_0[1-5]$/.test(item.id ?? '')
+}
+
+export interface ItemDrillRequest {
+  column: string
+  value: string
+  filters?: string
+  bizDate?: string
+  publicationId?: string
+}
+
+export function itemDrillRequest(item: VisualDashboardItem, result: QueryResult | undefined, selection: ItemDrillRequest) {
+  if (!isOrderDashboardItem(item)) return selection
+  const row = result?.rows?.find((entry) => String(entry[selection.column]) === selection.value)
+  return {
+    ...selection,
+    bizDate: typeof row?.stat_date === 'string' ? row.stat_date : undefined,
+    publicationId: typeof row?.publication_id === 'string' ? row.publication_id : undefined,
+  }
+}
+
 /** 组件下钻查询（点击图表数据点，按维度列=值下钻） */
-export function drillItem(id: string, data: { column: string; value: string; filters?: string }) {
+export function drillItem(id: string, data: ItemDrillRequest) {
   return post<QueryResult>(`/visual/item/${id}/drill`, data)
+}
+
+export async function exportOrderDrill(id: string, data: ItemDrillRequest) {
+  const response = await request.post<string>(`/visual/item/${id}/drill/export`, data, { responseType: 'text' })
+  const contentType = response.headers['content-type']
+  if (typeof contentType === 'string' && contentType.startsWith('text/csv')) {
+    return response.data.replace(/^\uFEFF/, '')
+  }
+  let message = '导出失败，请重试'
+  if (typeof contentType === 'string' && contentType.startsWith('application/json')) {
+    const error = JSON.parse(response.data) as { msg?: string }
+    message = error.msg || message
+  }
+  throw new Error(message)
 }
 
 /** 上线仪表板（生成版本快照） */

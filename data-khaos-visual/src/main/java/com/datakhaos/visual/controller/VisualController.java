@@ -133,14 +133,25 @@ public class VisualController {
     @Operation(summary = "执行组件查询（可传分析板独立筛选）")
     @PostMapping("/item/{id}/execute")
     public R<QueryResult> executeItem(@PathVariable String id,
-                                      @RequestParam(required = false) String filters) {
-        return R.ok(visualService.executeItem(id, filters));
+                                      @RequestParam(required = false) String filters,
+                                      @RequestParam(required = false) String bizDate) {
+        return R.ok(visualService.executeItem(id, filters, bizDate));
     }
 
     @Operation(summary = "组件下钻查询（点击图表数据点，按维度列=值下钻）")
     @PostMapping("/item/{id}/drill")
     public R<QueryResult> drillItem(@PathVariable String id, @RequestBody DrillRequest request) {
-        return R.ok(visualService.drillItem(id, request.getColumn(), request.getValue(), request.getFilters()));
+        return R.ok(visualService.drillItem(id, request));
+    }
+
+    @Operation(summary = "导出订单看板同一发布的下钻结果")
+    @PostMapping("/item/{id}/drill/export")
+    public ResponseEntity<String> exportOrderDrill(@PathVariable String id, @RequestBody DrillRequest request) {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=order-region-gmv.csv")
+                .contentType(MediaType.parseMediaType("text/csv;charset=UTF-8"))
+                .body(visualService.exportOrderDrill(id, request));
     }
 
     // ==================== 分析板 ====================
