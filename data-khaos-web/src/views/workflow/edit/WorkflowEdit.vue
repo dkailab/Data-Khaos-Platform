@@ -84,7 +84,7 @@ const projectId = computed(() => props.inProjectWorkspace ? workspace?.project.v
 /* ------------------------------ 画布坐标与尺寸 ------------------------------ */
 
 const stageW = computed(() => Math.max(CANVAS_MIN_W, 0,
-  ...nodes.value.map(node => (node.posX ?? 0) + NODE_W + 320)))
+  ...nodes.value.map(node => (node.posX ?? 0) + NODE_W + 120)))
 const stageH = computed(() => Math.max(CANVAS_MIN_H, 0,
   ...nodes.value.map(node => (node.posY ?? 0) + NODE_H + 260)))
 const stageWrapStyle = computed(() => ({
@@ -111,12 +111,12 @@ function edgePath(fromCode: string, toCode: string) {
   const from = nodes.value.find(node => node.nodeCode === fromCode)
   const to = nodes.value.find(node => node.nodeCode === toCode)
   if (!from || !to) return ''
-  const sx = (from.posX ?? 0) + NODE_W
-  const sy = (from.posY ?? 0) + NODE_H / 2
-  const ex = to.posX ?? 0
-  const ey = (to.posY ?? 0) + NODE_H / 2
-  const bend = Math.max(60, Math.abs(ex - sx) / 2)
-  return `M ${sx} ${sy} C ${sx + bend} ${sy} ${ex - bend} ${ey} ${ex} ${ey}`
+  const sx = (from.posX ?? 0) + NODE_W / 2
+  const sy = (from.posY ?? 0) + NODE_H
+  const ex = (to.posX ?? 0) + NODE_W / 2
+  const ey = to.posY ?? 0
+  const bend = Math.max(48, Math.abs(ey - sy) / 2)
+  return `M ${sx} ${sy} C ${sx} ${sy + bend} ${ex} ${ey - bend} ${ex} ${ey}`
 }
 
 function clientToStage(event: { clientX: number; clientY: number }) {
@@ -237,10 +237,10 @@ const tempPath = computed(() => {
   if (!connect.active) return ''
   const from = nodes.value.find(node => node.nodeCode === connect.from)
   if (!from) return ''
-  const sx = (from.posX ?? 0) + NODE_W
-  const sy = (from.posY ?? 0) + NODE_H / 2
-  const bend = Math.max(60, Math.abs(connect.x - sx) / 2)
-  return `M ${sx} ${sy} C ${sx + bend} ${sy} ${connect.x - bend} ${connect.y} ${connect.x} ${connect.y}`
+  const sx = (from.posX ?? 0) + NODE_W / 2
+  const sy = (from.posY ?? 0) + NODE_H
+  const bend = Math.max(48, Math.abs(connect.y - sy) / 2)
+  return `M ${sx} ${sy} C ${sx} ${sy + bend} ${connect.x} ${connect.y - bend} ${connect.x} ${connect.y}`
 })
 function startConnect(node: WorkflowNode, event: MouseEvent) {
   const point = clientToStage(event)
@@ -336,7 +336,20 @@ function hasOverlap(list: WorkflowNode[]) {
   return false
 }
 
-function autoLayout(notify = true, fit = true) {
+/**
+ * 旧版自动布局是横向一条线：宽高比明显偏宽时视为旧图，
+ * 打开时直接转成纵向，避免用户先手动点一次「整理布局」。
+ */
+function looksHorizontal(list: WorkflowNode[]) {
+  if (list.length < 2) return false
+  const xs = list.map(node => node.posX ?? 0)
+  const ys = list.map(node => node.posY ?? 0)
+  const width = Math.max(...xs) - Math.min(...xs)
+  const height = Math.max(...ys) - Math.min(...ys)
+  return width > 200 && width > height * 1.8
+}
+
+function autoLayout(notify = true, fit = false) {
   if (!nodes.value.length) return
   const indegree = new Map<string, number>()
   const adjacency = new Map<string, string[]>()
@@ -377,14 +390,24 @@ function autoLayout(notify = true, fit = true) {
     groups.get(value)!.push(node)
   })
   groups.forEach((list, value) => {
+    // 纵向布局：依赖层级向下展开，同层节点横向并排；链式流程不再被压成一条横线。
     list.forEach((node, index) => {
-      node.posX = 100 + value * 300
-      node.posY = 90 + index * 120
+      node.posX = 100 + index * 260
+      node.posY = 90 + value * 150
     })
   })
-  if (notify) ElMessage.success('已按依赖层级整理布局')
-  // 打开既有图时只整理坐标、不自动缩放，避免宽图被压到 50% 以下看不清
-  if (fit) void nextTick(() => fitView())
+  if (notify) ElMessage.success('已按依赖层级向下整理布局')
+  // 默认不自动缩放：纵向布局本来就需要向下滚动，压到 50% 反而看不清
+  if (fit) {
+    void nextTick(() => fitView())
+  } else {
+    void nextTick(() => {
+      if (wrapRef.value) {
+        wrapRef.value.scrollLeft = 0
+        wrapRef.value.scrollTop = 0
+      }
+    })
+  }
 }
 
 /* ------------------------------ 资源与状态 ------------------------------ */
@@ -544,7 +567,9 @@ async function load() {
       }))
       edges.value = (graph.edges || []).map(edge => ({ ...edge }))
       if (nodes.value.length > 1
-        && (nodes.value.every(node => !node.posX && !node.posY) || hasOverlap(nodes.value))) {
+        && (nodes.value.every(node => !node.posX && !node.posY)
+          || hasOverlap(nodes.value)
+          || looksHorizontal(nodes.value))) {
         autoLayout(false, false)
       }
       void refreshTaskStatus()
@@ -1039,8 +1064,8 @@ onBeforeUnmount(() => {
             <el-button :icon="ZoomIn" title="放大" @click="zoomBy(0.1)" />
           </el-button-group>
           <el-button size="small" :icon="Aim" @click="fitView">适应画布</el-button>
-          <el-button size="small" :icon="Grid" @click="autoLayout">整理布局</el-button>
-          <span class="canvas-hint">从节点右侧圆点拖出连线；Delete 删除选中项</span>
+          <el-button size="small" :icon="Grid" @click="autoLayout()">整理布局</el-button>
+          <span class="canvas-hint">从节点下方圆点拖出连线；Delete 删除选中项</span>
         </div>
 
         <div ref="wrapRef" class="canvas-wrap" @dragover.prevent @drop="onDrop">
@@ -1252,7 +1277,7 @@ onBeforeUnmount(() => {
 .palette-label { flex: 1; font-size: 12.5px; color: #344054; }
 .palette-grip { color: #c4c9d4; font-size: 12px; }
 
-/* width:0 + flex-grow：避免画布 2200px 的舞台把整页撑宽，右栏被挤到视口外 */
+/* width:0 + flex-grow：避免画布舞台把整页撑宽，右栏被挤到视口外 */
 .canvas-shell { flex: 1 1 0; width: 0; min-width: 0; min-height: 0; display: flex; flex-direction: column;
   position: relative; background: #f7f8fa; }
 .canvas-toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #fff;
@@ -1293,9 +1318,9 @@ onBeforeUnmount(() => {
 .node-card:hover .node-remove { opacity: 1; }
 .node-remove:hover { color: #d92d20; }
 .node-port { position: absolute; width: 11px; height: 11px; border-radius: 50%; background: #fff;
-  border: 2px solid #12b76a; top: 50%; margin-top: -5.5px; }
-.node-port.in { left: -6px; border-color: #b0b7c3; pointer-events: none; }
-.node-port.out { right: -6px; cursor: crosshair; }
+  border: 2px solid #12b76a; left: 50%; margin-left: -5.5px; }
+.node-port.in { top: -6px; border-color: #b0b7c3; pointer-events: none; }
+.node-port.out { bottom: -6px; cursor: crosshair; }
 .node-port.out:hover { background: #12b76a; }
 .canvas-status { display: flex; align-items: center; gap: 14px; padding: 5px 12px; background: #fff;
   border-top: 1px solid #eef1f5; font-size: 11.5px; color: #98a2b3; }

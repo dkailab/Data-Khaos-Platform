@@ -146,6 +146,17 @@ Kafka 积压和输入水位线滞后分别取最近 120 秒有效样本的最大
 
 工作流模块 113 项测试通过，1 项外置 SQL Gateway 用例跳过。Chrome 隔离预览使用模拟接口验证了显示零积压、站内通知状态、打开告警诊断、项目切换、权限失败和 390 px 窄屏。
 
+### 2.7 历史乱码修复
+
+旧库若出现 `PR2C-è®¢å•†...`、`åœ°åŒº` 这类中文，是导入时客户端按 latin1 读取 UTF-8 文件导致的双重编码。执行一次修复脚本即可，脚本只命中双重编码值，可重复执行：
+
+```bash
+docker compose -f docker/docker-compose.yml exec -T mysql \
+  sh -ec 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql --default-character-set=utf8mb4 -uroot' < db/migrate-fix-mojibake.sql
+```
+
+后续导入 SQL 统一加 `--default-character-set=utf8mb4`；`db/mysql-init.sql` 已内置 `SET NAMES utf8mb4` 兜底。
+
 ## 3. 生产部署（达梦 DM8）
 
 ### 3.1 差异点

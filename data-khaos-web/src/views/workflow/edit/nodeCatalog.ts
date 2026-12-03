@@ -37,7 +37,7 @@ export const NODE_TYPES: NodeTypeMeta[] = [
 
 export const NODE_W = 216
 export const NODE_H = 66
-export const CANVAS_MIN_W = 2200
+export const CANVAS_MIN_W = 640
 export const CANVAS_MIN_H = 1200
 
 export function nodeMeta(type?: string): NodeTypeMeta {

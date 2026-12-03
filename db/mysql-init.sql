@@ -2,7 +2,12 @@
 -- Data Khaos MySQL 初始化脚本（开发环境）
 -- 数据库: MySQL 8.x (utf8mb4)
 -- 生产方式请使用 db/dm8-init.sql（达梦 DM8）
+--
+-- 导入时若客户端默认字符集不是 utf8mb4，中文会变成 "è®¢å•†" 这类乱码。
+-- 用 mysql 客户端导入请加 --default-character-set=utf8mb4，或直接依赖下面的 SET NAMES。
 -- ============================================================
+
+SET NAMES utf8mb4;
 
 CREATE DATABASE IF NOT EXISTS data_khaos DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
 USE data_khaos;
