@@ -58,6 +58,8 @@ docker compose ps             # 等待所有服务 running
 ./scripts/smoke-test.sh       # 冒烟测试，全部通过 ✔
 ```
 
+新库默认没有项目组，登录后所有项目页会提示「暂无具备数据开发权限的项目」。演示或验收环境再执行 `db/seed-project-group.sql`，会创建 `pg_001`~`pg_003` 和测试成员；生产环境按实际组织建项目组，并给成员分配含 `task:develop` 的项目角色。
+
 ### 2.3 验证
 
 - 网关就绪：`curl http://localhost:8099/api/auth/captcha` 返回 `"code":0`
