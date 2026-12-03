@@ -396,7 +396,10 @@ function autoLayout(notify = true, fit = false) {
       node.posY = 90 + value * 150
     })
   })
-  if (notify) ElMessage.success('已按依赖层级向下整理布局')
+  if (notify) {
+    setZoom(1)
+    ElMessage.success('已按依赖层级向下整理布局')
+  }
   // 默认不自动缩放：纵向布局本来就需要向下滚动，压到 50% 反而看不清
   if (fit) {
     void nextTick(() => fitView())
