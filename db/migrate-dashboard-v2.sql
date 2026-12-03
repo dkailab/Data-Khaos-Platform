@@ -5,7 +5,32 @@
 -- ============================================================
 
 -- ==================== 1. 数据集表 ====================
-CREATE TABLE visual_dataset (
+-- ============================================================
+-- 幂等辅助（本文件专用）：重复执行部署命令不会因对象已存在而失败
+-- ============================================================
+DROP PROCEDURE IF EXISTS dk_add_col;
+DROP PROCEDURE IF EXISTS dk_add_idx;
+DELIMITER ;;
+CREATE PROCEDURE dk_add_col(IN t VARCHAR(64), IN c VARCHAR(64), IN ddl TEXT)
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = DATABASE() AND table_name = t AND column_name = c) THEN
+    SET @s = CONCAT('ALTER TABLE `', t, '` ADD COLUMN ', ddl);
+    PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+  END IF;
+END ;;
+CREATE PROCEDURE dk_add_idx(IN t VARCHAR(64), IN i VARCHAR(64), IN cols VARCHAR(255))
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.statistics
+                 WHERE table_schema = DATABASE() AND table_name = t AND index_name = i) THEN
+    SET @s = CONCAT('ALTER TABLE `', t, '` ADD INDEX `', i, '` (', cols, ')');
+    PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+  END IF;
+END ;;
+DELIMITER ;
+
+
+CREATE TABLE IF NOT EXISTS visual_dataset (
     id              VARCHAR(32) PRIMARY KEY,
     name            VARCHAR(200) NOT NULL COMMENT '数据集名称',
     code            VARCHAR(100) COMMENT '数据集编码',
@@ -33,7 +58,7 @@ CREATE TABLE visual_dataset (
 ) COMMENT '数据集定义表';
 
 -- ==================== 2. 分析板表 ====================
-CREATE TABLE visual_dashboard_board (
+CREATE TABLE IF NOT EXISTS visual_dashboard_board (
     id              VARCHAR(32) PRIMARY KEY,
     dashboard_id    VARCHAR(32) NOT NULL COMMENT '所属仪表板',
     name            VARCHAR(200) NOT NULL COMMENT '分析板名称',
@@ -52,27 +77,27 @@ CREATE TABLE visual_dashboard_board (
 ) COMMENT '仪表板分析板表（多Tab）';
 
 -- ==================== 3. 扩展 visual_dashboard 表 ====================
-ALTER TABLE visual_dataset ADD COLUMN canvas_width INT DEFAULT 1920 COMMENT '默认画布宽度';
-ALTER TABLE visual_dataset ADD COLUMN canvas_height INT DEFAULT 1080 COMMENT '默认画布高度';
-ALTER TABLE visual_dataset ADD COLUMN canvas_bg VARCHAR(50) DEFAULT '#f5f7fa' COMMENT '默认画布背景';
+CALL dk_add_col('visual_dataset','canvas_width','`canvas_width` INT DEFAULT 1920 COMMENT ''默认画布宽度''');
+CALL dk_add_col('visual_dataset','canvas_height','`canvas_height` INT DEFAULT 1080 COMMENT ''默认画布高度''');
+CALL dk_add_col('visual_dataset','canvas_bg','`canvas_bg` VARCHAR(50) DEFAULT ''#f5f7fa'' COMMENT ''默认画布背景''');
 
 -- ==================== 4. 扩展 visual_dashboard_item 表 ====================
-ALTER TABLE visual_dashboard_item ADD COLUMN board_id VARCHAR(32) COMMENT '所属分析板ID';
-ALTER TABLE visual_dashboard_item ADD COLUMN data_config TEXT COMMENT '数据配置(JSON): 数据集+维度+指标+过滤';
-ALTER TABLE visual_dashboard_item ADD COLUMN style_config TEXT COMMENT '样式配置(JSON): 标题+图例+颜色+边框';
-ALTER TABLE visual_dashboard_item ADD COLUMN z_index INT DEFAULT 1 COMMENT '层级';
-ALTER TABLE visual_dashboard_item ADD COLUMN bg_color VARCHAR(50) COMMENT '背景色';
-ALTER TABLE visual_dashboard_item ADD COLUMN border_radius INT DEFAULT 6 COMMENT '圆角';
-ALTER TABLE visual_dashboard_item ADD COLUMN border_width INT DEFAULT 1 COMMENT '边框宽度';
-ALTER TABLE visual_dashboard_item ADD COLUMN border_color VARCHAR(50) COMMENT '边框颜色';
-ALTER TABLE visual_dashboard_item ADD COLUMN locked TINYINT DEFAULT 0 COMMENT '锁定';
-ALTER TABLE visual_dashboard_item ADD COLUMN visible TINYINT DEFAULT 1 COMMENT '可见性';
-ALTER TABLE visual_dashboard_item ADD COLUMN update_time DATETIME DEFAULT CURRENT_TIMESTAMP();
+CALL dk_add_col('visual_dashboard_item','board_id','`board_id` VARCHAR(32) COMMENT ''所属分析板ID''');
+CALL dk_add_col('visual_dashboard_item','data_config','`data_config` TEXT COMMENT ''数据配置(JSON): 数据集+维度+指标+过滤''');
+CALL dk_add_col('visual_dashboard_item','style_config','`style_config` TEXT COMMENT ''样式配置(JSON): 标题+图例+颜色+边框''');
+CALL dk_add_col('visual_dashboard_item','z_index','`z_index` INT DEFAULT 1 COMMENT ''层级''');
+CALL dk_add_col('visual_dashboard_item','bg_color','`bg_color` VARCHAR(50) COMMENT ''背景色''');
+CALL dk_add_col('visual_dashboard_item','border_radius','`border_radius` INT DEFAULT 6 COMMENT ''圆角''');
+CALL dk_add_col('visual_dashboard_item','border_width','`border_width` INT DEFAULT 1 COMMENT ''边框宽度''');
+CALL dk_add_col('visual_dashboard_item','border_color','`border_color` VARCHAR(50) COMMENT ''边框颜色''');
+CALL dk_add_col('visual_dashboard_item','locked','`locked` TINYINT DEFAULT 0 COMMENT ''锁定''');
+CALL dk_add_col('visual_dashboard_item','visible','`visible` TINYINT DEFAULT 1 COMMENT ''可见性''');
+CALL dk_add_col('visual_dashboard_item','update_time','`update_time` DATETIME DEFAULT CURRENT_TIMESTAMP()');
 
-ALTER TABLE visual_dashboard_item ADD INDEX idx_item_board (board_id);
+CALL dk_add_idx('visual_dashboard_item','idx_item_board','board_id');
 
 -- ==================== 5. 版本快照扩展 ====================
-ALTER TABLE visual_dashboard_version ADD COLUMN boards_json LONGTEXT COMMENT '分析板快照(JSON)';
+CALL dk_add_col('visual_dashboard_version','boards_json','`boards_json` LONGTEXT COMMENT ''分析板快照(JSON)''');
 
 -- ==================== 6. 组件联动配置表 ====================
 CREATE TABLE IF NOT EXISTS visual_item_linkage (
@@ -118,3 +143,6 @@ INSERT IGNORE INTO visual_dashboard_template (id, template_name, template_code, 
 ('tpl_6', '运营数据看板', 'OPS_DASHBOARD', 'COMMON', '运营数据监控看板', 1920, 1080, '运营,监控,数据');
 
 COMMIT;
+
+DROP PROCEDURE IF EXISTS dk_add_col;
+DROP PROCEDURE IF EXISTS dk_add_idx;

@@ -1,13 +1,17 @@
 # ============================================================
 # Data Khaos - 通用 Dockerfile（多阶段构建）
 #
-# 单个 Dockerfile 服务于全部 11 个可运行服务，通过构建参数
-# MODULE 指定打包哪个模块。构建阶段一次性编译整个 Maven
-# reactor（各服务共享该层缓存），运行阶段只拷贝对应 jar。
+# 单个 Dockerfile 服务于全部 14 个可运行服务，通过构建参数
+# MODULE 指定打包哪个模块，运行阶段只拷贝对应 jar。
 #
 # 用法：
 #   docker build --build-arg MODULE=data-khaos-gateway -t data-khaos/gateway .
 #   （docker-compose.yml 已内置该构建参数，无需手动执行）
+#
+# MVN_MODULES（可选）：逗号分隔的模块列表。设置后只编译这些模块及其
+#   依赖（mvn -pl ... -am），用于按产品缩小构建范围，例如 PaaS 发行
+#   不编译 data-khaos-visual。留空 = 编译整个 reactor（各服务共享同一层）。
+#   注意：列表必须覆盖所有要构建的 MODULE，否则运行阶段找不到 jar。
 # ============================================================
 
 # ---- 构建阶段：编译整个 reactor ----
@@ -43,8 +47,11 @@ COPY data-khaos-workflow/     ./data-khaos-workflow/
 
 # --mount=type=cache 把 /root/.m2/repository 持久化到 BuildKit 缓存：
 #   源码变更导致本层重跑时，依赖不再重复下载（首次仍会拉取并写入缓存）。
+ARG MVN_MODULES=""
 RUN --mount=type=cache,target=/root/.m2/repository \
-    mvn -q -B -DskipTests clean package
+    if [ -n "$MVN_MODULES" ]; then MVN_ARGS="-pl $MVN_MODULES -am"; else MVN_ARGS=""; fi; \
+    echo "mvn clean package $MVN_ARGS"; \
+    mvn -q -B -DskipTests clean package $MVN_ARGS
 
 # ---- DataX 工具阶段（独立于构建阶段）----
 # 把体积大、耗时长的 DataX 发行包下载/解压单独放一个不依赖 maven 构建的阶段：

@@ -45,20 +45,49 @@ bash scripts/test-fast.sh --online
 
 ### 2.1 环境要求
 
-- Docker 20.10+ / Docker Compose v2
-- 主机内存 ≥ 8GB，按启动的 JVM 服务和外部引擎数量调整。
+- Docker 20.10+ / Docker Compose v2（`docker compose` 带 BuildKit）
+- 内存：PaaS 默认栈 16 个容器实测约 6~7GB；同机再起 BI、实时栈或第二套环境时每套再加 3~4GB。Docker Desktop 只给 8GB 又同时跑两套时，JVM 会因内存不足在类加载阶段失败（日志里 `NoClassDefFoundError`，表现为进程在、端口却连不上），先把闲置环境 `docker stop` 掉再启动。
 
-### 2.2 部署步骤
+### 2.2 新装部署
+
+一条命令完成环境检查、迁移、启动、冒烟和入口打印：
 
 ```bash
-cd docker
-cp .env.example .env          # 按需修改密码/密钥
-docker compose up -d --build  # 首次构建约 5~10 分钟
-docker compose ps             # 等待所有服务 running
-./scripts/smoke-test.sh       # 冒烟测试，全部通过 ✔
+cp docker/.env.example docker/.env   # 按需修改密码/密钥
+bash scripts/paas-up.sh              # PaaS：13 个后端 + MySQL/Redis/Nacos
+bash scripts/paas-up.sh --with-demo  # 追加演示项目组、订单链路与看板
 ```
 
-新库默认没有项目组，登录后所有项目页会提示「暂无具备数据开发权限的项目」。演示或验收环境再执行 `db/seed-project-group.sql`，会创建 `pg_001`~`pg_003` 和测试成员；生产环境按实际组织建项目组，并给成员分配含 `task:develop` 的项目角色。
+首次会构建镜像，只编译所选 Maven 模块及其依赖（`MVN_MODULES`）；之后重跑命中构建缓存。脚本结束时打印运行服务数、到可服务的耗时、冒烟结果和入口地址。
+
+需要手工控制时按同一顺序分步执行：
+
+```bash
+docker compose -f docker/docker-compose.yml up -d --wait mysql redis nacos
+bash scripts/db-migrate.sh apply
+docker compose -f docker/docker-compose.yml up -d --build
+bash docker/scripts/smoke-test.sh
+```
+
+启动范围由 profile 决定，未选中的场景不启动也不占资源：
+
+| 范围 | 服务 | 何时需要 |
+| --- | --- | --- |
+| 默认（PaaS） | 网关 + 12 个 PaaS 服务 + MySQL/Redis/Nacos | 接入、编排、质量、发布、查询 |
+| `visual` | `data-khaos-visual` | BI 数据集、图表与看板 |
+| `realtime` | Hive 4 + 单节点 HDFS | 实时/湖仓表样例、DataX 的 HDFS 读写 |
+
+```bash
+docker compose -f docker/docker-compose.yml --profile visual --profile realtime up -d
+```
+
+停服务时带上同样的 profile，`down` 默认只清理没设 profile 的服务，否则 `visual`、`hive` 等容器会残留并占着网络和端口：
+
+```bash
+docker compose -f docker/docker-compose.yml --profile visual --profile realtime down
+```
+
+新库默认没有项目组，登录后所有项目页会提示「暂无具备数据开发权限的项目」。演示或验收环境用 `--with-demo` 装载演示数据（含 `pg_001`~`pg_003`、测试成员与订单链路）；生产环境按实际组织建项目组，并给成员分配含 `task:develop` 的项目角色。
 
 ### 2.3 验证
 
@@ -69,20 +98,13 @@ docker compose ps             # 等待所有服务 running
 
 ### 2.4 补数批次与分区追溯升级
 
-已有 MySQL 数据卷先执行 `db/migrate-workflow-backfill-batch.sql`，再执行 `db/migrate-pipeline-publication.sql` 和 `db/migrate-paas-pr3.sql`。已有环境须先完成 PR 2A、2B、2C 的迁移。新卷由 Compose 按顺序执行。发布实例列迁移只执行一次，PR 3 脚本会刷新示例看板和资产配置。
+已有 MySQL 数据卷执行 `bash scripts/db-migrate.sh apply` 即可：清单已把回填批次、发布实例和 PR 3 排在前述迁移之后，已应用的自动跳过。PR 3 脚本会刷新示例看板和资产配置，重复执行结果一致。迁移顺序与规则见 [2.8](#28-迁移升级与回退)。
 
 补数重试使用原键、原区间和原参数。历史补数请求从原来的按日运行中恢复批次信息，已有歧义的历史键需要换新键。数据地图的资产详情可按业务日查看发布记录和运行，示例看板可从业务日期打开相同的证据页。当前追溯覆盖 MySQL DB-Sync 的 InnoDB 按日覆盖，旧运行缺少写入目标快照，重算后才会出现发布证据。示例使用 `ds_dw` 与 `ds_app` 两个数据源配置，均指向平台 MySQL 的 `data_khaos` 库。目标提交后由管道服务确认发布。若进程在这两步之间中断，先核对目标分区写入状态，再按原业务日期重跑。
 
 #### 工作流外部恢复与 Flink 回执升级
 
-新卷随 Compose 初始化。存量卷在更新 workflow 服务前执行下面的两条命令，分别补齐 DolphinScheduler 恢复审计和 Flink SQL 回执字段。两条脚本可以重复执行。更早版本先对照工作台和 Flink 文档补齐缺少的前置迁移。 [工作台迁移](workflow-studio.md#8-迁移与验证) · [Flink 运行迁移](paas/flink-studio.md#手动提交与运行记录)
-
-```bash
-docker compose -f docker/docker-compose.yml exec -T mysql \
-  sh -ec 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot data_khaos' < db/upgrade-workflow-dolphinscheduler.sql
-docker compose -f docker/docker-compose.yml exec -T mysql \
-  sh -ec 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot data_khaos' < db/migrate-flink-submission-recovery.sql
-```
+新卷随 `db-migrate.sh apply` 初始化。存量卷在更新 workflow 服务前执行 `bash scripts/db-migrate.sh apply --phase upgrade`，补齐 DolphinScheduler 恢复审计、Flink SQL 回执字段和运行版本血缘。这些脚本可重复执行，已应用的会被跳过。更早版本先对照工作台和 Flink 文档补齐缺少的前置迁移。 [工作台迁移](workflow-studio.md#8-迁移与验证) · [Flink 运行迁移](paas/flink-studio.md#手动提交与运行记录)
 
 新装后可通过冒烟脚本验证登录和各服务基础路由。存量升级后通过工作流详情与作业运行列表核对已有记录。单独复现离线订单验收时，在测试库配置 `ds_dw` 和 `ds_app` 指向 MySQL，触发 `wf_pr2c_orders` 的 `2026-11-17` 和 `2026-11-18` 业务日。期望 ADS 总额依次为 `359.50` 和 `648.00`。 [双日订单数据](../db/migrate-paas-pr2b.sql) · [质量门禁 DAG](../db/migrate-paas-pr2c.sql)
 
@@ -158,6 +180,62 @@ docker compose -f docker/docker-compose.yml exec -T mysql \
 ```
 
 后续导入 SQL 统一加 `--default-character-set=utf8mb4`；`db/mysql-init.sql` 已内置 `SET NAMES utf8mb4` 兜底。
+
+### 2.8 迁移、升级与回退
+
+`db/migrations.tsv` 是唯一的迁移清单，按文件顺序记录版本、阶段、说明和特征对象探针；`scripts/db-migrate.sh` 按清单执行，并把版本、checksum、执行方式和耗时写入 `schema_version` 表。
+
+```bash
+bash scripts/db-migrate.sh list                    # 清单与状态
+bash scripts/db-migrate.sh status                  # 附 checksum 异常（MODIFIED）
+bash scripts/db-migrate.sh apply                   # 执行 schema 阶段未应用的迁移
+bash scripts/db-migrate.sh apply --phase upgrade   # 存量升级阶段
+bash scripts/db-migrate.sh verify                  # 校验已登记迁移的特征对象真实存在
+```
+
+- 已登记且 checksum 未变的迁移直接跳过，重复执行部署命令不会重复建表建列。
+- 特征对象已存在但未登记时按 `ADOPT` 补登记，不重放 DDL，避免存量卷报「表已存在」。
+- 已发行迁移的内容不得修改，否则 status 报 `MODIFIED`；需要修正时新增一条迁移。
+- 执行失败不登记，修好后重跑即可，半途中断的步骤不会被当成已完成。
+
+存量升级：
+
+```bash
+docker exec dk-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot \
+  --single-transaction --routines --databases data_khaos' > backup-$(date +%Y%m%d-%H%M%S).sql
+bash scripts/paas-up.sh --upgrade
+```
+
+回退：迁移不自动回退。回退到旧版本镜像时保留数据卷直接启动即可，新增列和新增表对旧代码无影响。涉及删列改名的破坏性变更必须随发布说明提供降级迁移，按 `schema_version` 记录的版本逐条执行后，再切回旧镜像。
+
+### 2.9 安装验收指标
+
+新装和存量升级都按同一组指标留档，便于比较版本和环境：
+
+```bash
+docker compose -f docker/docker-compose.yml config --services        # 启动范围
+docker compose -f docker/docker-compose.yml ps                        # 容器状态
+docker stats --no-stream                                              # 资源占用
+```
+
+`scripts/paas-up.sh` 结束时会直接输出运行服务数、到可服务耗时和冒烟通过项；耗时从启动基础设施开始计时，到网关 `/api/auth/captcha` 返回 `code: 0` 为止。冒烟账号默认 `admin / password`，存量环境改过密码时用 `ADMIN_USER`/`ADMIN_PASS` 指定。
+
+`scripts/verify-paas-install.sh` 把两种验收串起来，证据写到 `/tmp/dk-install-<时间戳>/`（启动范围、`compose ps`、`docker stats`、迁移与冒烟日志）：
+
+```bash
+ADMIN_PASS=<存量密码> bash scripts/verify-paas-install.sh              # 空卷 + 存量
+bash scripts/verify-paas-install.sh --scenario empty --yes            # 只验证空卷新装
+```
+
+空卷场景会临时 down 主栈（主数据卷不动），用独立空卷 `dk-verify-mysql-data` 起一套，结束后自动清理并恢复主栈。
+
+2026-12-03 本机实测（Docker Desktop，11.67GB 内存，镜像已构建）：
+
+| 场景 | 结果 |
+| --- | --- |
+| 空卷新装 | 16 个容器；迁移登记 49 条（schema 41 + demo 8），失败 0；重复执行 0 条；对象校验异常 0；冒烟 16/16；常驻内存约 7.2GB（Nacos 1.05GB、MySQL 0.47GB、13 个 JVM 各约 0.42GB） |
+| 存量升级 | 迁移全部跳过（登记数 49 → 49）；项目组 4 个保留；`pr2_ads_region_gmv` 在 `2026-11-18` 仍为 `648.00`；冒烟 16/16 |
+| 到可服务 | 容器已创建时约 20 秒；`down` 后整套重建约 3 分钟 |
 
 ## 3. 生产部署（达梦 DM8）
 

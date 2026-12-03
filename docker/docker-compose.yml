@@ -3,12 +3,17 @@ name: data-khaos
 # ============================================================
 # Data Khaos - 一键启动编排（开发环境）
 #
-#   基础设施：MySQL 8、Redis 7、Nacos（standalone）
-#   应用：网关 + 13 个业务服务
+#   默认（PaaS）：MySQL 8、Redis 7、Nacos（standalone）+ 网关 + 13 个 PaaS 服务
 #
-#   启动：  cd docker && docker compose up -d --build
-#   停止：  docker compose down
+#   启动：  bash scripts/paas-up.sh            # 一键：迁移 → 起服务 → 冒烟
+#           cd docker && docker compose up -d --build
+#   停止：  cd docker && docker compose down
 #   查看：  docker compose ps / docker compose logs -f <service>
+#
+#   可选场景（按需组合 profile，不选则完全不启动）：
+#     visual    BI 服务（默认 PaaS 环境不含，BI 可独立部署）
+#     realtime  Hive 4 + 单节点 HDFS（实时/DataX 样例与湖仓表依赖）
+#     例：docker compose --profile visual --profile realtime up -d
 #
 #   说明：
 #   - 服务默认连 MySQL（与 application.yml 默认一致）；生产使用达梦
@@ -67,38 +72,8 @@ services:
     volumes:
       - mysql-data:/var/lib/mysql
       - ../db/mysql-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
-      - ../db/migrate-workflow.sql:/docker-entrypoint-initdb.d/02-workflow.sql:ro
-      - ../db/migrate-paas-pr1.sql:/docker-entrypoint-initdb.d/03-paas-pr1.sql:ro
-      - ../db/migrate-paas-pr2a.sql:/docker-entrypoint-initdb.d/03z-paas-pr2a.sql:ro
-      - ../db/migrate-workflow-backfill-batch.sql:/docker-entrypoint-initdb.d/03zz-backfill-batch.sql:ro
-      - ../db/migrate-paas-pr2b.sql:/docker-entrypoint-initdb.d/04-paas-pr2b.sql:ro
-      - ../db/migrate-paas-pr2c.sql:/docker-entrypoint-initdb.d/05-paas-pr2c.sql:ro
-      - ../db/migrate-pipeline-publication.sql:/docker-entrypoint-initdb.d/05z-pipeline-publication.sql:ro
-      - ../db/migrate-paas-pr3.sql:/docker-entrypoint-initdb.d/06-paas-pr3.sql:ro
-      - ../db/migrate-query-jobs.sql:/docker-entrypoint-initdb.d/20-query-jobs.sql:ro
-      - ../db/migrate-platform-monitor.sql:/docker-entrypoint-initdb.d/21-platform-monitor.sql:ro
-      - ../db/migrate-project-workspace-activity.sql:/docker-entrypoint-initdb.d/22-project-workspace-activity.sql:ro
-      - ../db/migrate-project-workspace-pipeline-run.sql:/docker-entrypoint-initdb.d/23-project-workspace-pipeline-run.sql:ro
-      - ../db/migrate-workflow-recovery.sql:/docker-entrypoint-initdb.d/24-workflow-recovery.sql:ro
-      - ../db/migrate-workflow-revisions.sql:/docker-entrypoint-initdb.d/25-workflow-revisions.sql:ro
-      - ../db/migrate-materialization-publication.sql:/docker-entrypoint-initdb.d/26-materialization-publication.sql:ro
-      - ../db/migrate-flink-studio.sql:/docker-entrypoint-initdb.d/27-flink-studio.sql:ro
-      - ../db/migrate-flink-deployment.sql:/docker-entrypoint-initdb.d/28-flink-deployment.sql:ro
-      - ../db/migrate-flink-checkpoint-alert.sql:/docker-entrypoint-initdb.d/29-flink-checkpoint-alert.sql:ro
-      - ../db/migrate-flink-alert-notification.sql:/docker-entrypoint-initdb.d/30-flink-alert-notification.sql:ro
-      - ../db/migrate-flink-pressure-alert.sql:/docker-entrypoint-initdb.d/31-flink-pressure-alert.sql:ro
-      - ../db/migrate-flink-kafka-alert.sql:/docker-entrypoint-initdb.d/32-flink-kafka-alert.sql:ro
-      - ../db/migrate-flink-event-time-alert.sql:/docker-entrypoint-initdb.d/33-flink-event-time-alert.sql:ro
-      - ../db/migrate-warehouse-api-versions.sql:/docker-entrypoint-initdb.d/34-warehouse-api-versions.sql:ro
-      - ../db/migrate-warehouse-api-credentials.sql:/docker-entrypoint-initdb.d/35-warehouse-api-credentials.sql:ro
-      - ../db/migrate-warehouse-api-apps.sql:/docker-entrypoint-initdb.d/36-warehouse-api-apps.sql:ro
-      - ../db/migrate-warehouse-api-realtime.sql:/docker-entrypoint-initdb.d/37-warehouse-api-realtime.sql:ro
-      - ../db/migrate-workflow-studio.sql:/docker-entrypoint-initdb.d/38-workflow-studio.sql:ro
-      - ../db/migrate-flink-lineage.sql:/docker-entrypoint-initdb.d/39-flink-lineage.sql:ro
-      - ../db/migrate-pipeline-count-metric.sql:/docker-entrypoint-initdb.d/40-pipeline-count-metric.sql:ro
-      - ../db/migrate-workflow-dolphinscheduler.sql:/docker-entrypoint-initdb.d/41-workflow-dolphinscheduler.sql:ro
-      - ../db/migrate-flink-submission-recovery.sql:/docker-entrypoint-initdb.d/42-flink-submission-recovery.sql:ro
-      - ../db/migrate-flink-run-lineage.sql:/docker-entrypoint-initdb.d/43-flink-run-lineage.sql:ro
+      # 只保留基线建库建表脚本；其余迁移由 scripts/db-migrate.sh apply 按 db/migrations.tsv 顺序执行。
+      # 之前这里逐个挂载迁移文件，空卷会漏掉未挂载的迁移（如 dashboard-v2/mart-layer），存量卷又完全不会补跑。
     healthcheck:
       test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysql --connect-timeout=3 -h 127.0.0.1 -uroot data_khaos -e 'SELECT 1' >/dev/null"]
       interval: 10s
@@ -158,6 +133,7 @@ services:
       dockerfile: docker/Dockerfile
       args:
         MODULE: data-khaos-gateway
+        MVN_MODULES: ${MVN_MODULES:-}
     container_name: dk-gateway
     ports:
       - "8099:8080"   # 主机 8099 -> 容器内 8080；让出 8080 供其他服务使用
@@ -170,6 +146,7 @@ services:
       dockerfile: docker/Dockerfile
       args:
         MODULE: data-khaos-auth
+        MVN_MODULES: ${MVN_MODULES:-}
     container_name: dk-auth
     ports:
       - "8081:8081"
@@ -182,6 +159,7 @@ services:
       dockerfile: docker/Dockerfile
       args:
         MODULE: data-khaos-permission
+        MVN_MODULES: ${MVN_MODULES:-}
     container_name: dk-permission
     ports:
       - "8082:8082"
@@ -194,6 +172,7 @@ services:
       dockerfile: docker/Dockerfile
       args:
         MODULE: data-khaos-approval
+        MVN_MODULES: ${MVN_MODULES:-}
     container_name: dk-approval
     ports:
       - "8083:8083"
@@ -206,6 +185,7 @@ services:
       dockerfile: docker/Dockerfile
       args:
         MODULE: data-khaos-datasource
+        MVN_MODULES: ${MVN_MODULES:-}
     container_name: dk-datasource
     ports:
       - "8084:8084"
@@ -218,6 +198,7 @@ services:
       dockerfile: docker/Dockerfile
       args:
         MODULE: data-khaos-metadata
+        MVN_MODULES: ${MVN_MODULES:-}
     container_name: dk-metadata
     ports:
       - "8085:8085"
@@ -230,6 +211,7 @@ services:
       dockerfile: docker/Dockerfile
       args:
         MODULE: data-khaos-mart
+        MVN_MODULES: ${MVN_MODULES:-}
     container_name: dk-mart
     ports:
       - "8086:8086"
@@ -242,6 +224,7 @@ services:
       dockerfile: docker/Dockerfile
       args:
         MODULE: data-khaos-query
+        MVN_MODULES: ${MVN_MODULES:-}
     container_name: dk-query
     # 查询接口通过网关访问，用户身份由网关透传。
     environment:
@@ -258,7 +241,9 @@ services:
       dockerfile: docker/Dockerfile
       args:
         MODULE: data-khaos-visual
+        MVN_MODULES: ${MVN_MODULES:-}
     container_name: dk-visual
+    profiles: ["visual"]
     ports:
       - "8088:8088"
 
@@ -270,6 +255,7 @@ services:
       dockerfile: docker/Dockerfile
       args:
         MODULE: data-khaos-schedule
+        MVN_MODULES: ${MVN_MODULES:-}
     container_name: dk-schedule
     ports:
       - "8089:8089"
@@ -282,6 +268,7 @@ services:
       dockerfile: docker/Dockerfile
       args:
         MODULE: data-khaos-notification
+        MVN_MODULES: ${MVN_MODULES:-}
     container_name: dk-notification
     environment:
       <<: *app-env
@@ -296,6 +283,7 @@ services:
       dockerfile: docker/Dockerfile
       args:
         MODULE: data-khaos-dquality
+        MVN_MODULES: ${MVN_MODULES:-}
     container_name: dk-dquality
     ports:
       - "8091:8091"
@@ -309,6 +297,7 @@ services:
       target: pipeline_stage
       args:
         MODULE: data-khaos-pipeline
+        MVN_MODULES: ${MVN_MODULES:-}
     container_name: dk-pipeline
     ports:
       - "8092:8092"
@@ -321,6 +310,7 @@ services:
       dockerfile: docker/Dockerfile
       args:
         MODULE: data-khaos-workflow
+        MVN_MODULES: ${MVN_MODULES:-}
     container_name: dk-workflow
     environment:
       <<: *app-env
@@ -351,6 +341,7 @@ services:
   hdfs-namenode:
     image: apache/hive:4.0.0
     container_name: dk-hdfs-namenode
+    profiles: ["realtime"]
     user: "1000:1000"
     entrypoint: sh
     command:
@@ -385,6 +376,7 @@ services:
   hdfs-datanode:
     image: apache/hive:4.0.0
     container_name: dk-hdfs-datanode
+    profiles: ["realtime"]
     user: "1000:1000"
     entrypoint: sh
     command:
@@ -416,6 +408,7 @@ services:
   hive:
     image: apache/hive:4.0.0
     container_name: dk-hive
+    profiles: ["realtime"]
     entrypoint: sh
     command:
       - -c

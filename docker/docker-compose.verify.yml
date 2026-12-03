@@ -1,0 +1,21 @@
+name: data-khaos
+
+# 安装验收专用的 Compose 覆盖文件：把 MySQL 数据卷换成独立的空卷，
+# 用同一套镜像、同一份编排做「空卷新装」，不触碰主栈的 data-khaos_mysql-data。
+#
+# 用法（必须先 down 主栈，容器名是固定的）：
+#   docker compose -f docker/docker-compose.yml -f docker/docker-compose.verify.yml up -d
+#
+# 验收结束后：
+#   docker compose -f docker/docker-compose.yml -f docker/docker-compose.verify.yml down
+#   docker volume rm dk-verify-mysql-data
+
+services:
+  mysql:
+    volumes:
+      - dk-verify-mysql-data:/var/lib/mysql
+      - ../db/mysql-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+
+volumes:
+  dk-verify-mysql-data:
+    name: dk-verify-mysql-data
