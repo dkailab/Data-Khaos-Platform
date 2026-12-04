@@ -53,6 +53,10 @@ spring:
           uri: lb://data-khaos-visual
           predicates:
             - Path=/api/visual/**
+        - id: data-khaos-chat
+          uri: lb://data-khaos-chat
+          predicates:
+            - Path=/api/chat/**
         - id: data-khaos-schedule
           uri: lb://data-khaos-schedule
           predicates:

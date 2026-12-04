@@ -48,6 +48,7 @@
         <module>data-khaos-metadata</module>
         <module>data-khaos-mart</module>
         <module>data-khaos-query</module>
+        <module>data-khaos-chat</module>
         <module>data-khaos-visual</module>
         <module>data-khaos-schedule</module>
         <module>data-khaos-notification</module>

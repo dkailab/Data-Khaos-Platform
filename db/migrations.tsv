@@ -76,6 +76,11 @@
 # ---- 存量补充（幂等，新装安全）----
 041|migrate-query-job.sql|schema|query_job 存量补齐（与 001 定义一致）
 042|migrate-paas-ads-materialization.sql|schema|订单 ADS 任务开启受管物化（对外契约前提）|-
+043|migrate-fix-seed-utf8.sql|schema|修复历史种子数据的中文双层编码|-
+# ---- BI 独立发行（仅 BI 版执行，见 db/migrations.bi.tsv）----
+044|migrate-bi-schema.sql|bi|BI 独立 schema 与项目关联列|-
+045|migrate-bi-project-id.sql|schema|看板/数据集项目关联列（双向同步需要）|-
+046|migrate-bichat-registry.sql|schema|问数登记与问数留痕表（订单成交额按地区）|-
 # ---- 存量升级（新装无需执行）----
 901|upgrade-workflow-dolphinscheduler.sql|upgrade|存量 MySQL 卷升级 DolphinScheduler 绑定
 # ---- 一次性修复 ----

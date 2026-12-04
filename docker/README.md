@@ -7,6 +7,7 @@
 | 文件 | 说明 |
 |------|------|
 | `docker-compose.yml` | 默认开发环境编排 |
+| `docker-compose.bi.yml` | BI 版独立编排（独立 MySQL/网络/账号，见 [BI 独立发布](../docs/bi-release.md)） |
 | `Dockerfile` | 通用多阶段构建（通过 `MODULE` 构建参数选服务） |
 | `.env.example` | 环境变量模板 |
 | `scripts/smoke-test.sh` | 启动冒烟/集成测试脚本 |
@@ -52,6 +53,17 @@ docker compose ps
 # 5. 查看日志
 docker compose logs -f gateway auth datasource
 ```
+
+## BI 独立栈
+
+BI 版把管理数据放在独立库 `data_khaos_bi`，使用独立 MySQL、独立网络与专用账号 `bi_app`：
+
+```bash
+bash scripts/bi-up.sh --copy-from    # 构建 + 启动 + 从 PaaS 源库搬迁存量
+bash scripts/bi-down.sh              # 停止（保留数据卷）
+```
+
+构建/备份/升级/回退命令与验收记录见 [docs/bi-release.md](../docs/bi-release.md)。
 
 ## 常用操作
 

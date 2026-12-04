@@ -63,19 +63,21 @@ use_container() {
 
 # sql <dbname|-> [mysql args...]  ← stdin 为 SQL
 # 密码走 MYSQL_PWD，避免 "Using a password on the command line" 干扰输出
+# 客户端默认字符集是 latin1，SQL 文件却是 UTF-8；不显式指定会把中文写成
+# 双层编码（UTF-8 字节被当成 latin1 再存进 utf8mb4 列），读出来全是乱码。
 sql() {
   local db="$1"; shift
   if use_container; then
     if [ "$db" = "-" ]; then
-      docker exec -i -e MYSQL_PWD="$DB_PASS" "$CONTAINER" mysql -u"$DB_USER" "$@"
+      docker exec -i -e MYSQL_PWD="$DB_PASS" "$CONTAINER" mysql --default-character-set=utf8mb4 -u"$DB_USER" "$@"
     else
-      docker exec -i -e MYSQL_PWD="$DB_PASS" "$CONTAINER" mysql -u"$DB_USER" "$@" "$db"
+      docker exec -i -e MYSQL_PWD="$DB_PASS" "$CONTAINER" mysql --default-character-set=utf8mb4 -u"$DB_USER" "$@" "$db"
     fi
   else
     if [ "$db" = "-" ]; then
-      MYSQL_PWD="$DB_PASS" mysql -h"$DB_HOST" -P"$DB_PORT" -u"$DB_USER" "$@"
+      MYSQL_PWD="$DB_PASS" mysql --default-character-set=utf8mb4 -h"$DB_HOST" -P"$DB_PORT" -u"$DB_USER" "$@"
     else
-      MYSQL_PWD="$DB_PASS" mysql -h"$DB_HOST" -P"$DB_PORT" -u"$DB_USER" "$@" "$db"
+      MYSQL_PWD="$DB_PASS" mysql --default-character-set=utf8mb4 -h"$DB_HOST" -P"$DB_PORT" -u"$DB_USER" "$@" "$db"
     fi
   fi
 }

@@ -1,0 +1,53 @@
+server:
+  port: 8090
+
+spring:
+  application:
+    name: data-khaos-chat
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:data_khaos}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${MYSQL_USERNAME:root}
+    password: ${MYSQL_PASSWORD:root123456}
+    hikari:
+      connection-test-query: SELECT 1
+      maximum-pool-size: 10
+      minimum-idle: 5
+      idle-timeout: 600000
+      max-lifetime: 1800000
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+  global-config:
+    banner: false
+    db-config:
+      id-type: assign_id
+
+# 只读问数配置：登记、取数与证据链
+data-khaos:
+  version: 1.0.0
+  chat:
+    # PaaS 网关入口；容器内默认服务名，本地联调可改 http://127.0.0.1:8099
+    gateway-url: ${PAAS_GATEWAY_URL:http://data-khaos-gateway}
+    registry-path: ${CHAT_REGISTRY_PATH:/api/mart/chat/queries}
+    registry-cache-ms: 30000
+    connect-timeout: 2000
+    read-timeout: 8000
+    # 发布证据链接（BI 看板 + bizDate）
+    web-base-url: ${CHAT_WEB_BASE_URL:http://localhost:5173}
+    region-dashboard-id: dash_pr2_region_gmv
+
+knife4j:
+  enable: true
+  setting:
+    language: zh_cn
+
+springdoc:
+  api-docs:
+    enabled: true

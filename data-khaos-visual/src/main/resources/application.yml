@@ -6,7 +6,8 @@ spring:
     name: data-khaos-visual
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3306}/data_khaos?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    # BI 版指向独立库 data_khaos_bi（见 docker/docker-compose.bi.yml）；组合部署保持默认 data_khaos
+    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:data_khaos}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
     username: ${MYSQL_USERNAME:root}
     password: ${MYSQL_PASSWORD:root123456}
     hikari:
@@ -33,6 +34,10 @@ data-khaos:
   version: 1.0.0
   jwt:
     secret: ${JWT_SECRET:data-khaos-jwt-secret-key-2026-hs256-0123456789}
+  # BI 访问 PaaS 的统一入口：转发用户登录令牌，经网关验身后执行受控查询
+  bi:
+    gateway-url: ${PAAS_GATEWAY_URL:http://data-khaos-gateway}
+    query-path: ${PAAS_QUERY_PATH:/api/query/execute}
 
 knife4j:
   enable: true

@@ -5,18 +5,11 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.datakhaos.common.exception.BusinessException;
 import com.datakhaos.common.model.PageResult;
-import com.datakhaos.common.model.R;
 import com.datakhaos.common.model.ResultCode;
 import com.datakhaos.common.security.MetadataHolder;
 import com.datakhaos.common.security.SqlAuditUtil;
-import com.datakhaos.common.security.rewrite.SqlRewriteEngine;
-import com.datakhaos.common.security.rewrite.SqlRewriteEngine.ColumnPolicy;
-import com.datakhaos.common.security.rewrite.SqlRewriteEngine.RewriteResult;
-import com.datakhaos.common.security.rewrite.SqlRewriteEngine.RowPolicy;
-import com.datakhaos.datasource.api.connector.DatasourceApiClient;
 import com.datakhaos.datasource.api.model.ColumnInfo;
 import com.datakhaos.datasource.api.model.QueryResult;
-import com.datakhaos.permission.api.service.PermissionApiClient;
 import com.datakhaos.visual.dto.AdhocExecuteResponse;
 import com.datakhaos.visual.dto.AdhocQueryRequest;
 import com.datakhaos.visual.dto.AdhocSaveRequest;
@@ -59,20 +52,15 @@ public class VisualService {
     private final VisualDashboardItemMapper itemMapper;
     private final VisualDashboardVersionMapper versionMapper;
     private final VisualBoardMapper boardMapper;
-    private final DatasourceApiClient datasourceApiClient;
     private final VisualAdhocQueryMapper adhocQueryMapper;
     private final VisualAdhocHistoryMapper adhocHistoryMapper;
-    private final PermissionApiClient permissionApiClient;
     private final ObjectMapper objectMapper;
+    private final BiGatewayClient biGateway;
     private final OrderDashboardService orders;
 
     /** 即席查询结果行数上限（防止大结果集拖垮前端/网络） */
     @Value("${visual.adhoc.max-rows:10000}")
     private int adhocMaxRows;
-
-    /** 即席查询是否开启表权限校验 */
-    @Value("${visual.adhoc.permission-check:true}")
-    private boolean adhocPermissionCheck;
 
     // ==================== 仪表板 ====================
 
@@ -501,25 +489,11 @@ public class VisualService {
         // 2. 参数解析 ${param}
         sql = resolveParams(sql, request.getParams());
 
-        // 3. 行/列权限 SQL 改写
-        sql = applyPermissionRewrite(sql, userId);
-
-        // 4. 表权限校验（超级管理员跳过）
-        if (adhocPermissionCheck && !MetadataHolder.isSuperAdmin() && StrUtil.isNotBlank(userId)) {
-            checkTablePermission(request.getDatasourceId(), sql, userId);
-        }
-
-        // 5. 执行 + 记录历史
+        // 3. 执行：审核、行/列权限改写、表权限校验统一由 PaaS 受控查询接口完成
         long start = System.currentTimeMillis();
         try {
-            R<QueryResult> result = datasourceApiClient.executeRaw(request.getDatasourceId(), sql);
+            QueryResult data = biGateway.execute(request.getDatasourceId(), sql);
             long cost = System.currentTimeMillis() - start;
-            if (result == null || result.getCode() != 0) {
-                String error = result == null ? "查询失败" : result.getMsg();
-                saveAdhocHistory(request, userId, sql, 0, cost, 0, error);
-                throw new BusinessException(error);
-            }
-            QueryResult data = result.getData();
             if (data == null) data = new QueryResult();
 
             // 行数上限截断
@@ -539,6 +513,7 @@ public class VisualService {
             resp.setOriginalRowCount(truncated ? original : data.getRowCount());
             return resp;
         } catch (BusinessException be) {
+            saveAdhocHistory(request, userId, sql, 0, System.currentTimeMillis() - start, 0, be.getMessage());
             throw be;
         } catch (Exception e) {
             long cost = System.currentTimeMillis() - start;
@@ -582,83 +557,6 @@ public class VisualService {
             return s; // 数字原样
         }
         return "'" + s.replace("'", "''") + "'"; // 字符串加引号
-    }
-
-    /** 提取 FROM 表并校验用户表权限 */
-    private void checkTablePermission(String datasourceId, String sql, String userId) {
-        Matcher matcher = FROM_PATTERN.matcher(sql);
-        if (!matcher.find()) {
-            return;
-        }
-        String table = matcher.group(1);
-        String database = null;
-        int dot = table.indexOf('.');
-        if (dot > 0) {
-            database = table.substring(0, dot);
-            table = table.substring(dot + 1);
-        }
-        boolean allowed = permissionApiClient.checkTablePermission(userId, datasourceId, database, table, "SELECT");
-        if (!allowed) {
-            throw new BusinessException("没有对表 " + (database == null ? "" : database + ".") + table + " 的查询权限");
-        }
-    }
-
-    /** 简单提取 FROM 表名（含可选 schema 前缀） */
-    private static final Pattern FROM_PATTERN = Pattern.compile(
-            "\\bFROM\\s+([a-zA-Z_][\\w$]*(?:\\.[a-zA-Z_][\\w$]*)*)",
-            Pattern.CASE_INSENSITIVE);
-
-    /** 提取 FROM/JOIN 后的所有表名 */
-    private static final Pattern TABLE_PATTERN = Pattern.compile(
-            "\\b(?:FROM|JOIN)\\s+([a-zA-Z_][\\w$]*(?:\\.[a-zA-Z_][\\w$]*)*)",
-            Pattern.CASE_INSENSITIVE);
-
-    /**
-     * 权限 SQL 改写：提取 SQL 中所有表名，逐表查询行/列策略并改写。
-     * 超级管理员、无策略或未登录时直接返回原 SQL。
-     */
-    private String applyPermissionRewrite(String sql, String userId) {
-        if (StrUtil.isBlank(sql) || StrUtil.isBlank(userId) || MetadataHolder.isSuperAdmin()) {
-            return sql;
-        }
-        try {
-            Set<String> tables = extractTableNames(sql);
-            if (tables.isEmpty()) return sql;
-
-            var userPerm = permissionApiClient.getUserPermission(userId);
-            List<RowPolicy> rowPolicies = new ArrayList<>();
-            List<ColumnPolicy> columnPolicies = new ArrayList<>();
-            for (String table : tables) {
-                rowPolicies.addAll(permissionApiClient.getRowPolicies(userId, userPerm, table));
-                columnPolicies.addAll(permissionApiClient.getColumnPolicies(userId, userPerm, table));
-            }
-
-            if (rowPolicies.isEmpty() && columnPolicies.isEmpty()) return sql;
-
-            RewriteResult result = SqlRewriteEngine.rewrite(sql, rowPolicies, columnPolicies);
-            if (result.isChanged()) {
-                log.info("[visual] SQL 改写生效 tables={} rows={} cols={}",
-                        tables, result.getAppliedRows().size(), result.getAppliedColumns().size());
-                return result.getSql();
-            }
-        } catch (Exception e) {
-            log.warn("[visual] SQL 权限改写异常，使用原始 SQL: {}", e.getMessage());
-        }
-        return sql;
-    }
-
-    /** 从 SQL 中提取 FROM/JOIN 涉及的表名（剥离 schema 前缀） */
-    private Set<String> extractTableNames(String sql) {
-        Set<String> tables = new java.util.LinkedHashSet<>();
-        Matcher matcher = TABLE_PATTERN.matcher(sql);
-        while (matcher.find()) {
-            String table = matcher.group(1);
-            if (StrUtil.isNotBlank(table)) {
-                int dot = table.lastIndexOf('.');
-                tables.add(dot >= 0 ? table.substring(dot + 1) : table);
-            }
-        }
-        return tables;
     }
 
     private void saveAdhocHistory(AdhocQueryRequest request, String userId, String sql,
@@ -728,11 +626,7 @@ public class VisualService {
     }
 
     private QueryResult executeOnDataSource(String datasourceId, String sql) {
-        R<QueryResult> result = datasourceApiClient.executeRaw(datasourceId, sql);
-        if (result == null || result.getCode() != 0) {
-            throw new BusinessException(result == null ? "查询失败" : result.getMsg());
-        }
-        return result.getData();
+        return biGateway.execute(datasourceId, sql);
     }
 
     // ==================== 即席查询收藏 ====================

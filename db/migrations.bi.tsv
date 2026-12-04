@@ -1,0 +1,10 @@
+# Data Khaos BI 版迁移清单（独立库 data_khaos_bi）
+#
+# 用法：
+#   DK_MIGRATIONS=db/migrations.bi.tsv DK_DB_NAME=data_khaos_bi \
+#     bash scripts/db-migrate.sh apply --phase bi
+#
+# 只列 visual 服务自有的管理表；PaaS 的 001~043 不在这里，避免在 BI 库重建 PaaS 表。
+# 新增 BI 结构迁移时按同样格式追加，序号与主清单保持一致（同一条迁移两处登记）。
+044|migrate-bi-schema.sql|bi|BI 独立 schema 与项目关联列|-
+045|migrate-bi-project-id.sql|schema|看板/数据集项目关联列（双向同步需要）|-

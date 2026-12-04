@@ -2,26 +2,17 @@ package com.datakhaos.visual.service;
 
 import com.datakhaos.common.exception.BusinessException;
 import com.datakhaos.common.model.ResultCode;
-import com.datakhaos.common.security.JwtUtil;
-import com.datakhaos.common.security.MetadataHolder;
 import com.datakhaos.datasource.api.model.ColumnInfo;
 import com.datakhaos.datasource.api.model.QueryResult;
 import com.datakhaos.query.api.model.OrderRegionGmv;
-import com.datakhaos.query.api.service.WarehouseQueryClient;
 import com.datakhaos.visual.dto.DrillRequest;
 import com.datakhaos.visual.entity.VisualDashboardItem;
-import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,15 +27,10 @@ class OrderDashboardService {
     private static final List<String> EVIDENCE_COLUMNS = List.of(
             "stat_date", "publication_id", "quality_snapshot_id", "published_at");
 
-    private final WarehouseQueryClient warehouse;
-    private final HttpServletRequest request;
-    private final String jwtSecret;
+    private final BiGatewayClient gateway;
 
-    OrderDashboardService(@Qualifier("orchestrationRestTemplate") RestTemplate http,
-                          HttpServletRequest request, @Value("${data-khaos.jwt.secret}") String jwtSecret) {
-        this.warehouse = new WarehouseQueryClient(http);
-        this.request = request;
-        this.jwtSecret = jwtSecret;
+    OrderDashboardService(BiGatewayClient gateway) {
+        this.gateway = gateway;
     }
 
     boolean supports(VisualDashboardItem item) {
@@ -52,26 +38,24 @@ class OrderDashboardService {
     }
 
     QueryResult execute(VisualDashboardItem item, String requestedDate) {
-        String user = requireUser();
         LocalDate date = requestedDate == null ? DEFAULT_BIZ_DATE : parseDate(requestedDate);
-        OrderRegionGmv publication = read(user, date);
+        OrderRegionGmv publication = read(date);
         return switch (VIEWS.get(item.getId())) {
             case TOTAL -> result(List.of("gmv"), List.of(row(publication, Map.of("gmv", total(publication)))));
             case REGIONS, PUBLICATION -> result(List.of("region", "gmv"), regions(publication));
-            case TREND -> trend(user, date, publication);
+            case TREND -> trend(date, publication);
             case QUALITY -> result(List.of("conclusion"), List.of(row(publication, Map.of("conclusion", "PASS"))));
         };
     }
 
     QueryResult drill(DrillRequest drill) {
-        String user = requireUser();
         LocalDate date = parseDate(drill.getBizDate());
         String published = drill.getPublicationId();
         if (published == null || published.isBlank() || drill.getValue() == null
                 || (!"region".equals(drill.getColumn()) && !"stat_date".equals(drill.getColumn()))) {
             throw new BusinessException(ResultCode.VALIDATE_FAILED, "请从已发布数据的业务日或地区下钻");
         }
-        OrderRegionGmv publication = read(user, date);
+        OrderRegionGmv publication = read(date);
         if (!publication.publicationId().equals(published)) {
             throw new BusinessException("该业务日已重新发布，请刷新看板后重试");
         }
@@ -81,11 +65,11 @@ class OrderDashboardService {
         return result(List.of("region", "gmv"), selected);
     }
 
-    private QueryResult trend(String user, LocalDate date, OrderRegionGmv current) {
+    private QueryResult trend(LocalDate date, OrderRegionGmv current) {
         List<Map<String, Object>> points = new ArrayList<>();
         if (date.getYear() > 1000 || date.getDayOfYear() > 1) {
             try {
-                OrderRegionGmv previous = read(user, date.minusDays(1));
+                OrderRegionGmv previous = read(date.minusDays(1));
                 points.add(row(previous, Map.of("gmv", total(previous))));
             } catch (BusinessException e) {
                 if (e.getCode() != ResultCode.NOT_FOUND.getCode()) {
@@ -97,8 +81,8 @@ class OrderDashboardService {
         return result(List.of("gmv"), points);
     }
 
-    private OrderRegionGmv read(String user, LocalDate date) {
-        OrderRegionGmv publication = warehouse.orderRegionGmv(user, date.toString());
+    private OrderRegionGmv read(LocalDate date) {
+        OrderRegionGmv publication = gateway.orderRegionGmv(date.toString());
         if (publication.truncated()) {
             throw new BusinessException("该业务日的地区结果超出看板可展示范围");
         }
@@ -152,21 +136,6 @@ class OrderDashboardService {
             }
         }
         throw new BusinessException(ResultCode.VALIDATE_FAILED, "请选择 YYYY-MM-DD 格式的业务日期");
-    }
-
-    private String requireUser() {
-        String user = MetadataHolder.getUserId();
-        String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
-        if (user == null || authorization == null || !authorization.startsWith("Bearer ")) {
-            throw new BusinessException(ResultCode.UNAUTHORIZED);
-        }
-        String token = authorization.substring("Bearer ".length());
-        Date expiry = JwtUtil.getExpiresAt(token);
-        if (!JwtUtil.verify(token, jwtSecret) || !user.equals(JwtUtil.getUid(token, jwtSecret))
-                || expiry == null || !expiry.after(new Date())) {
-            throw new BusinessException(ResultCode.UNAUTHORIZED);
-        }
-        return user;
     }
 
     private enum View { TOTAL, REGIONS, TREND, PUBLICATION, QUALITY }

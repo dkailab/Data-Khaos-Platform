@@ -38,6 +38,7 @@ COPY data-khaos-datasource/   ./data-khaos-datasource/
 COPY data-khaos-metadata/     ./data-khaos-metadata/
 COPY data-khaos-mart/         ./data-khaos-mart/
 COPY data-khaos-query/        ./data-khaos-query/
+COPY data-khaos-chat/         ./data-khaos-chat/
 COPY data-khaos-visual/       ./data-khaos-visual/
 COPY data-khaos-schedule/     ./data-khaos-schedule/
 COPY data-khaos-notification/ ./data-khaos-notification/

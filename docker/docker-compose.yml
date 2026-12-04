@@ -246,6 +246,30 @@ services:
     profiles: ["visual"]
     ports:
       - "8088:8088"
+    environment:
+      <<: *app-env
+      # BI 统一经 PaaS 网关执行受控查询；独立部署时改为可访问的网关地址
+      PAAS_GATEWAY_URL: ${PAAS_GATEWAY_URL:-http://data-khaos-gateway}
+      PAAS_QUERY_PATH: ${PAAS_QUERY_PATH:-/api/query/execute}
+
+  # ---------- 只读问数（BIChat）----------
+  chat:
+    <<: *app-common
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      args:
+        MODULE: data-khaos-chat
+        MVN_MODULES: ${MVN_MODULES:-}
+    container_name: dk-chat
+    profiles: ["chat"]
+    ports:
+      - "8090:8090"
+    environment:
+      <<: *app-env
+      # 问数只经 PaaS 网关访问登记契约与发布证据
+      PAAS_GATEWAY_URL: ${PAAS_GATEWAY_URL:-http://data-khaos-gateway}
+      CHAT_WEB_BASE_URL: ${CHAT_WEB_BASE_URL:-http://localhost:5173}
 
   # ---------- 调度系统 ----------
   schedule:

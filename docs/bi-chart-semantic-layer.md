@@ -433,3 +433,37 @@ LIMIT 500
 | 地区下钻与下载 | 切到 `2026-11-18`，点华南柱形并导出 | 明细与 CSV 只包含该日华南地区的 `410.00` 元及对应发布、质量快照。 |
 | 未发布日期 | 访问带 `bizDate=2026-11-19` 的页面 | 卡片提示该日期缺少可用发布，旧日期的金额和下钻结果已清空。 |
 | 表权限 | 退出后用受限账号打开相同日期 | 卡片提示权限不足，页面无法查看成交额或导出。 |
+
+### 8.1 验收记录（2026-12-04，本地 compose）
+
+环境：`dk-gateway:8099`、`dk-visual`、`dk-query`、`dk-mysql`，前端 `vite` 开发服务器 `5173`，读取账号 `lisi`，受限账号 `wangwu`（无 `pr2_ads_region_gmv` / `pr2_dws_region_daily` 读取权限）。
+
+接口层用 `scripts/verify-order-dashboard.sh` 覆盖：
+
+```bash
+DK_PASSWORD=admin123 bash scripts/verify-order-dashboard.sh              # 14 项：默认日、显式日、指标卡、趋势、下钻、CSV、未发布、旧发布、受限账号
+DK_PASSWORD=admin123 bash scripts/verify-order-dashboard.sh --republish  # 追加 5 项：重新发布、旧请求 5001、刷新后新发布、新 CSV
+```
+
+页面操作与实测值：
+
+| 操作 | 实测结果 | 证据 ID |
+| --- | --- | --- |
+| 读取账号打开 `/visual/dashboard/view/dash_pr2_region_gmv` | 默认日期 `2026-11-18`，GMV 合计 `648.00` 元，趋势两个点，五张卡片标题中文正常 | `stat_date=2026-11-18` |
+| 日期切到 `2026-11-17` | 页面地址变为 `?bizDate=2026-11-17`，GMV `359.50` 元，18 日金额不再显示 | `stat_date=2026-11-17` |
+| 新标签打开同一地址 | 日期选中 `2026-11-17`，GMV `359.50` 元，与源标签一致 | 同上 |
+| 18 日点击华南柱形 | 弹窗标题 `各地区 GMV（最近业务日） · region = 华南`，单行 `华南 / 410 / 2026-11-18` | `publication_id=2128680435994710017`，`quality_snapshot_id=2128680435698798593` |
+| 弹窗点「导出」 | 下载 `各地区 GMV（最近业务日） · region = 华南.csv`，UTF-8 BOM，`华南,410.00,2026-11-18,<publication>,<snapshot>` | 同上 |
+| 打开 `?bizDate=2026-11-19` | 五张卡片均显示「该业务日没有可查询的质量通过发布」，`648.00` / `359.50` / `410` 全部消失 | — |
+| 受限账号打开 18 日 | 卡片显示「资产发布不可见」，无图表、无金额、无法下钻或导出 | — |
+| 保留旧下钻弹窗，后台重新发布 18 日后点「导出」 | 顶部提示「该业务日已重新发布，请刷新看板后重试」，旧发布 `2128678418668703746` 不再可用 | 旧：`2128678418668703746` / `2128678418389569538` |
+| 刷新页面后重新下钻并导出 | 华南仍为 `410`，证据列换成新发布，CSV 的 `publication_id` 同步更新 | 新：`2128680435994710017` / `2128680435698798593`，`published_at=2026-12-04T02:38:59.578588`（UTC） |
+
+同日重新发布的数据库记录：`pipeline_partition_publication` 中 18 日 ADS 目标表最新一行为 `2128680435994710017`（`published_at` 02:38:59，UTC），`rows=3`。
+
+### 8.2 验收中发现并修复的问题
+
+1. **种子数据中文双层编码**：早期 `scripts/db-migrate.sh` 用 mysql 客户端默认字符集（latin1）导入 UTF-8 的种子 SQL，导致看板标题、项目组名、角色名、用户姓名显示为 `PR2 è®¢å•åœ°åŒºæˆäº¤é¢`。已修：
+   - `scripts/db-migrate.sh` 的 `sql()` 统一加 `--default-character-set=utf8mb4`，避免新装环境复发；
+   - `db/migrate-fix-seed-utf8.sql`（`043`）按 `CONVERT(BINARY(CONVERT(col USING latin1)) USING utf8mb4)` 还原历史行，仅在字段含 `Ã Â å æ ç è é ä` 时执行，幂等且不误伤正确中文。
+2. visual 服务镜像早于 `OrderDashboardService` 落地，接口缺证据列且默认日错误；重建 `data-khaos-visual` 镜像（`paas-up.sh --with-visual`）后恢复。

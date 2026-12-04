@@ -126,29 +126,25 @@ public class DatasetService {
     }
 
     /**
-     * 测试SQL查询并返回字段信息
+     * 测试SQL查询并返回字段信息。
+     * 查询失败时抛出业务异常，由前端提示具体原因（PaaS 不可用、无权限、SQL 不合法等）。
      */
     public DatasetDto.DatasetPreviewResult preview(String datasourceId, String querySql) {
         DatasetDto.DatasetPreviewResult result = new DatasetDto.DatasetPreviewResult();
 
-        try {
-            AdhocQueryRequest request = new AdhocQueryRequest();
-            request.setDatasourceId(datasourceId);
-            request.setSql(querySql);
-            var adhocResult = visualService.executeAdhoc(request);
+        AdhocQueryRequest request = new AdhocQueryRequest();
+        request.setDatasourceId(datasourceId);
+        request.setSql(querySql);
+        var adhocResult = visualService.executeAdhoc(request);
 
-            if (adhocResult != null && adhocResult.getResult() != null) {
-                var queryResult = adhocResult.getResult();
-                if (queryResult.getColumns() != null) {
-                    List<String> columns = new ArrayList<>();
-                    queryResult.getColumns().forEach(c -> columns.add(c.getColumnName()));
-                    result.setColumns(columns);
-                }
-                result.setRows(queryResult.getRows() != null ? queryResult.getRows() : new ArrayList<>());
+        if (adhocResult != null && adhocResult.getResult() != null) {
+            var queryResult = adhocResult.getResult();
+            if (queryResult.getColumns() != null) {
+                List<String> columns = new ArrayList<>();
+                queryResult.getColumns().forEach(c -> columns.add(c.getColumnName()));
+                result.setColumns(columns);
             }
-        } catch (Exception e) {
-            result.setColumns(new ArrayList<>());
-            result.setRows(new ArrayList<>());
+            result.setRows(queryResult.getRows() != null ? queryResult.getRows() : new ArrayList<>());
         }
 
         return result;
