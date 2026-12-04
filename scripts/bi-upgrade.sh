@@ -3,7 +3,7 @@
 #
 # 用法：
 #   scripts/bi-upgrade.sh                # 备份并迁移，不重启
-#   scripts/bi-upgrade.sh --restart      # 迁移后重启 bi-visual
+#   scripts/bi-upgrade.sh --restart      # 迁移后重启 dk-visual
 #   scripts/bi-upgrade.sh --dry-run      # 只看将要执行的迁移
 #
 # 环境变量：
@@ -12,7 +12,8 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-COMPOSE="$ROOT/docker/docker-compose.bi.yml"
+COMPOSE="$ROOT/docker/docker-compose.yml"
+BI_COMPOSE="$ROOT/docker/docker-compose.bi.yml"
 export DK_MYSQL_CONTAINER="${DK_MYSQL_CONTAINER:-dk-bi-mysql}"
 export DK_DB_NAME="${DK_DB_NAME:-${BI_DB_NAME:-data_khaos_bi}}"
 
@@ -44,8 +45,8 @@ DK_MIGRATIONS="$ROOT/db/migrations.bi.tsv" bash "$ROOT/scripts/db-migrate.sh" ve
 
 echo "-- 4/4 重启 --"
 if [ "$RESTART" = 1 ] && [ "$DRY" = 0 ]; then
-  docker compose -f "$COMPOSE" up -d --no-deps bi-visual
-  echo "   已重新拉起 bi-visual"
+  docker compose -f "$COMPOSE" -f "$BI_COMPOSE" --profile visual up -d --no-deps visual
+  echo "   已重新拉起 dk-visual"
 else
   echo "   跳过（未指定 --restart 或处于 dry-run）"
 fi

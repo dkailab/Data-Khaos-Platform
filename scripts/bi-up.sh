@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# BI 版一键启动：构建独立镜像 → 起独立 MySQL → 建库授权 → 迁移/搬迁 → 起 BI 服务 → 冒烟
+# BI 版一键启动：起独立 MySQL → 建库授权 → 迁移/搬迁 → 用主栈 visual 容器改指 BI 库 → 冒烟
 #
 # 用法：
 #   scripts/bi-up.sh                     # 空 BI 库起步（结构迁移）
@@ -7,15 +7,19 @@
 #   scripts/bi-up.sh --no-build          # 复用已有镜像
 #   scripts/bi-up.sh --no-smoke          # 跳过登录冒烟
 #
+# 冲突规避：BI 版不是第二个 visual，而是同一个 dk-visual 实例换个数据源。
+# compose 覆盖文件复用 container_name=dk-visual，任何时刻只有一个实例注册到 Nacos，
+# 网关 /api/visual/** 不会在多实例间负载均衡。
+#
 # 前置：PaaS 主栈已启动（需要 Nacos 注册与网关路由）。
-#   docker network inspect data-khaos_dk-net
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-COMPOSE="$ROOT/docker/docker-compose.bi.yml"
+COMPOSE="$ROOT/docker/docker-compose.yml"
+BI_COMPOSE="$ROOT/docker/docker-compose.bi.yml"
+PROFILE="--profile visual"
 export DK_MYSQL_CONTAINER="${DK_MYSQL_CONTAINER:-dk-bi-mysql}"
 export DK_DB_NAME="${DK_DB_NAME:-${BI_DB_NAME:-data_khaos_bi}}"
-DK_NETWORK="${DK_NETWORK:-data-khaos_dk-net}"
 
 DO_BUILD=1
 DO_SMOKE=1
@@ -38,19 +42,29 @@ die()  { printf '\033[31m  ✗ %s\033[0m\n' "$*" >&2; exit 1; }
 info CHECK "检查依赖"
 command -v docker >/dev/null 2>&1 || die "未找到 docker"
 docker info >/dev/null 2>&1 || die "docker daemon 不可用"
-docker network inspect "$DK_NETWORK" >/dev/null 2>&1 \
-  || die "找不到 PaaS 网络 ${DK_NETWORK}：请先启动 PaaS 主栈（bash scripts/paas-up.sh）"
+[ -f "$BI_COMPOSE" ] || die "缺少覆盖文件 $BI_COMPOSE"
+# 确认默认网络存在（由主 compose 创建）；不存在则提示先起主栈
+if ! docker network ls --format '{{.Name}}' | grep -q '^data-khaos_dk-net$'; then
+  die "找不到主栈网络 data-khaos_dk-net：请先启动 PaaS 主栈（bash scripts/paas-up.sh）"
+fi
+# 清理旧独立工程遗留的 BI 网络，避免覆盖文件复用同名网络时告警
+if docker network inspect data-khaos-bi-net >/dev/null 2>&1; then
+  owner="$(docker network inspect -f '{{index .Labels "com.docker.compose.project"}}' data-khaos-bi-net 2>/dev/null || true)"
+  if [ "$owner" != "data-khaos" ]; then
+    docker rm -f dk-bi-mysql >/dev/null 2>&1 || true
+    docker network rm data-khaos-bi-net >/dev/null 2>&1 || true
+    echo "    已回收旧 BI 工程网络 data-khaos-bi-net"
+  fi
+fi
 
-compose() { docker compose -f "$COMPOSE" "$@"; }
+compose() { docker compose -f "$COMPOSE" -f "$BI_COMPOSE" $PROFILE "$@"; }
 
-info BUILD "构建 BI 镜像"
+info BUILD "构建 visual 镜像"
 if [ "$DO_BUILD" = 1 ]; then
-  compose build bi-visual || die "构建失败"
+  compose build visual || die "构建失败"
 else
   echo "    跳过（--no-build）"
 fi
-image="$(docker images --format '{{.Repository}}:{{.Tag}} {{.ID}}' | grep -E 'data-khaos-bi-bi-visual|data-khaos-bi-visual' | head -1 || true)"
-[ -n "$image" ] && echo "    镜像: $image"
 
 info DB "启动 BI 独立 MySQL"
 compose up -d bi-mysql || die "启动失败"
@@ -75,14 +89,14 @@ else
   ok "空库结构就绪"
 fi
 
-info APP "启动 BI 服务"
-compose up -d bi-visual || die "启动失败"
-PORT="${BI_VISUAL_PORT:-18088}"
+info APP "启动 visual（指向 BI 独立库）"
+compose up -d visual || die "启动失败"
+PORT="${VISUAL_PORT:-8088}"
 started=0
 for i in $(seq 1 "$TIMEOUT"); do
   # 先用端口探活；日志只作辅助证据（grep -q 提前关闭管道 + pipefail 会误判失败）
   if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then
-    logs="$(compose logs bi-visual 2>/dev/null || true)"
+    logs="$(compose logs visual 2>/dev/null || true)"
     case "$logs" in
       *"Started VisualApplication"*) started=1; break ;;
     esac
@@ -100,13 +114,18 @@ if [ "$DO_SMOKE" = 1 ]; then
     -d "{\"username\":\"$user\",\"password\":\"$pass\"}")
   token=$(printf '%s' "$login" | python3 -c 'import sys,json;d=json.load(sys.stdin);print(d.get("data",{}).get("token",""))' 2>/dev/null)
   [ -n "$token" ] || { echo "    登录失败：$login"; exit 1; }
-  resp=$(curl -s -m 15 "$BASE/api/visual/dashboard/page?current=1&size=5" -H "Authorization: Bearer $token")
+  resp=""
+  for i in $(seq 1 15); do
+    resp=$(curl -s -m 15 "$BASE/api/visual/dashboard/page?current=1&size=5" -H "Authorization: Bearer $token")
+    printf '%s' "$resp" | grep -q '"code":0' && break
+    sleep 2
+  done
   printf '%s' "$resp" | python3 -c 'import sys,json;d=json.load(sys.stdin);print("    dashboard/list code=%s total=%s"%(d.get("code"),(d.get("data") or {}).get("total")))'
   printf '%s' "$resp" | grep -q '"code":0' || { echo "    冒烟失败：$resp"; exit 1; }
   ok "冒烟通过"
 fi
 
 echo
-echo "入口：BI 服务 http://localhost:${BI_VISUAL_PORT:-18088}  ｜ 网关 http://localhost:8099"
-echo "      独立库 data_khaos_bi @ dk-bi-mysql（账号 ${BI_DB_USER:-bi_app}）"
-echo "组合入口（Web）沿用现有前端工程：cd data-khaos-web && npm run dev"
+echo "入口：visual http://localhost:${VISUAL_PORT:-8088}  ｜ 网关 http://localhost:8099"
+echo "      当前指向独立库 data_khaos_bi @ dk-bi-mysql（账号 ${BI_DB_USER:-bi_app}）"
+echo "      回到组合部署：bash scripts/paas-up.sh --with-visual（会重建 dk-visual 指回 data_khaos）"

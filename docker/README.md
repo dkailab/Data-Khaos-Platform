@@ -7,7 +7,7 @@
 | 文件 | 说明 |
 |------|------|
 | `docker-compose.yml` | 默认开发环境编排 |
-| `docker-compose.bi.yml` | BI 版独立编排（独立 MySQL/网络/账号，见 [BI 独立发布](../docs/bi-release.md)） |
+| `docker-compose.bi.yml` | BI 版覆盖文件：独立 MySQL/网络/账号，复用同一 visual 实例（见 [BI 独立发布](../docs/bi-release.md)） |
 | `Dockerfile` | 通用多阶段构建（通过 `MODULE` 构建参数选服务） |
 | `.env.example` | 环境变量模板 |
 | `scripts/smoke-test.sh` | 启动冒烟/集成测试脚本 |
@@ -56,11 +56,12 @@ docker compose logs -f gateway auth datasource
 
 ## BI 独立栈
 
-BI 版把管理数据放在独立库 `data_khaos_bi`，使用独立 MySQL、独立网络与专用账号 `bi_app`：
+BI 版把管理数据放在独立库 `data_khaos_bi`，使用独立 MySQL、隔离网络与专用账号 `bi_app`。它是主 compose 的覆盖文件，**复用同一个 `dk-visual` 实例**，不存在第二个 visual 抢注册：
 
 ```bash
-bash scripts/bi-up.sh --copy-from    # 构建 + 启动 + 从 PaaS 源库搬迁存量
-bash scripts/bi-down.sh              # 停止（保留数据卷）
+bash scripts/bi-up.sh --copy-from    # 起独立库 + 搬迁存量，visual 改指 data_khaos_bi
+bash scripts/bi-down.sh              # 停 BI 库与 dk-visual（数据卷保留）
+bash scripts/paas-up.sh --with-visual  # 切回组合部署
 ```
 
 构建/备份/升级/回退命令与验收记录见 [docs/bi-release.md](../docs/bi-release.md)。

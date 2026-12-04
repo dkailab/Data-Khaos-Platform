@@ -6,14 +6,15 @@
 #   scripts/bi-rollback.sh --file backups/xxx.sql.gz --yes
 #   scripts/bi-rollback.sh --dry-run           # 只显示将恢复的文件与当前差异
 #
-# 写入边界：恢复期间先停 bi-visual，避免边读边写。
+# 写入边界：恢复期间先停 dk-visual（BI 版与主栈共用同一容器），避免边读边写。
 # 切换回滚（BI -> PaaS 源库）另有补录路径：scripts/bi-cutover.sh --sync-back
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib/dk-mysql.sh
 source "$ROOT/scripts/lib/dk-mysql.sh"
-COMPOSE="$ROOT/docker/docker-compose.bi.yml"
+COMPOSE="$ROOT/docker/docker-compose.yml"
+BI_COMPOSE="$ROOT/docker/docker-compose.bi.yml"
 export DK_MYSQL_CONTAINER="${DK_MYSQL_CONTAINER:-dk-bi-mysql}"
 export DK_DB_NAME="${DK_DB_NAME:-${BI_DB_NAME:-data_khaos_bi}}"
 BACKUP_DIR="${BI_BACKUP_DIR:-$ROOT/backups}"
@@ -48,7 +49,7 @@ fi
 [ "$DRY" = 1 ] && { echo "   dry-run：跳过实际恢复"; exit 0; }
 
 echo "-- 停止 BI 写入 --"
-docker compose -f "$COMPOSE" stop bi-visual >/dev/null 2>&1 || true
+docker compose -f "$COMPOSE" -f "$BI_COMPOSE" --profile visual stop visual >/dev/null 2>&1 || true
 
 echo "-- 重建并恢复 --"
 dk_sql - -e "DROP DATABASE IF EXISTS \`$DK_DB_NAME\`; CREATE DATABASE \`$DK_DB_NAME\` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;" || exit 1
@@ -71,5 +72,5 @@ else
 fi
 
 echo "-- 恢复 BI 服务 --"
-docker compose -f "$COMPOSE" up -d --no-deps bi-visual
+docker compose -f "$COMPOSE" -f "$BI_COMPOSE" --profile visual up -d --no-deps visual
 [ "$fail" -eq 0 ] && echo "   PASS" || { echo "   有 $fail 张表行数不一致" >&2; exit 1; }

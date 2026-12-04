@@ -1,38 +1,18 @@
-name: data-khaos-bi
-
 # ============================================================
-# Data Khaos BI 版独立编排（BI-03）
+# Data Khaos BI 版独立编排（覆盖文件，必须与主 compose 一起使用）
 #
-# 与 PaaS 主栈（docker/docker-compose.yml）相比的隔离点：
-#   1. 独立 Compose 工程 data-khaos-bi，独立 MySQL 容器 dk-bi-mysql、独立数据卷；
-#   2. BI 管理库独立为 data_khaos_bi（不是 PaaS 的 data_khaos）；
-#   3. BI 服务使用专用账号 bi_app，仅授予 data_khaos_bi 的读写权限；
-#   4. 通过外部网络接入 PaaS：dk-bi-net 只放 BI 自己的 MySQL，
-#      dk-net（PaaS 网络）用于 Nacos 注册和经网关访问 PaaS。
+#   docker compose -f docker/docker-compose.yml -f docker/docker-compose.bi.yml \
+#     --profile visual up -d
 #
-# 启动：bash scripts/bi-up.sh
-# 停止：bash scripts/bi-down.sh
+#   封装入口：bash scripts/bi-up.sh / scripts/bi-down.sh
 #
-# 说明：
-# - 默认只编译 visual 及其依赖；需要重建 Web 时另行 npm build（Web 复用现有工程）。
-# - gateway 路由 /api/visual/** 沿用 PaaS 网关；同一时刻建议只让一个 visual 实例注册
-#   （BI 独立部署时不要同时开主栈的 --profile visual），否则网关会在两个实例间负载均衡。
+# 设计要点：BI 版不是「第二个 visual 服务」，而是同一个 visual 实例换了数据源。
+#   1. 复用主栈的 visual 容器（container_name=dk-visual）与应用名 data-khaos-visual，
+#      同一时刻只会有一个实例注册到 Nacos，网关不会在多个实例间负载均衡；
+#   2. 独立 MySQL 容器 dk-bi-mysql、独立数据卷、独立数据库账号 bi_app（仅 data_khaos_bi）；
+#   3. bi-mysql 同时接入 PaaS 网络 dk-net（供 visual 连接）和隔离管理网络 dk-bi-net；
+#   4. PAAS_GATEWAY_URL 保持 http://data-khaos-gateway，取数路径与组合部署一致。
 # ============================================================
-
-x-bi-app-common: &bi-app-common
-  build:
-    context: ..
-    dockerfile: docker/Dockerfile
-    args:
-      MODULE: data-khaos-visual
-      MVN_MODULES: ${MVN_MODULES:-data-khaos-visual}
-  restart: on-failure
-  networks:
-    - dk-bi-net
-    - dk-net
-  depends_on:
-    bi-mysql:
-      condition: service_healthy
 
 services:
   # ---------- BI 独立数据库 ----------
@@ -49,7 +29,7 @@ services:
       - bi-mysql-data:/var/lib/mysql
       - ./bi/mysql-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     ports:
-      # 仅本机暴露，便于用客户端核对；容器间走 dk-bi-net
+      # 仅本机暴露，便于用客户端核对；容器间走网络内网名
       - "${BI_MYSQL_PORT:-13306}:3306"
     healthcheck:
       test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysql --connect-timeout=3 -h 127.0.0.1 -uroot -e 'SELECT 1' >/dev/null"]
@@ -59,40 +39,24 @@ services:
       start_period: 30s
     restart: unless-stopped
     networks:
+      - dk-net
       - dk-bi-net
 
-  # ---------- BI 应用（visual 服务）----------
-  bi-visual:
-    <<: *bi-app-common
-    container_name: dk-bi-visual
-    ports:
-      - "${BI_VISUAL_PORT:-18088}:8088"
+  # ---------- 同一个 visual 实例，改指独立库与专用账号 ----------
+  visual:
+    depends_on:
+      bi-mysql:
+        condition: service_healthy
     environment:
       MYSQL_HOST: bi-mysql
-      MYSQL_PORT: 3306
       MYSQL_DATABASE: ${BI_DB_NAME:-data_khaos_bi}
       MYSQL_USERNAME: ${BI_DB_USER:-bi_app}
       MYSQL_PASSWORD: ${BI_DB_PASSWORD:-bi_app_pwd_change_me}
-      NACOS_ADDR: ${NACOS_ADDR:-nacos:8848}
-      SPRING_CLOUD_NACOS_DISCOVERY_FAIL_FAST: "false"
-      REDIS_HOST: ${REDIS_HOST:-redis}
-      REDIS_PORT: ${REDIS_PORT:-6379}
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
-      JWT_SECRET: ${JWT_SECRET:-data-khaos-jwt-secret-key-2026-hs256-0123456789}
-      JWT_EXPIRE_SECONDS: ${JWT_EXPIRE_SECONDS:-7200}
-      AES_KEY: ${AES_KEY:-data-khaos-aes-2026}
-      CAPTCHA_ENABLED: ${CAPTCHA_ENABLED:-false}
-      # BI 取数统一走 PaaS 网关：macOS/Windows 用 host.docker.internal，Linux 改为 PaaS 网关地址
-      PAAS_GATEWAY_URL: ${PAAS_GATEWAY_URL:-http://host.docker.internal:8099}
-      PAAS_QUERY_PATH: ${PAAS_QUERY_PATH:-/api/query/execute}
 
 networks:
+  # 默认网络沿用主 compose 的 dk-net；这里追加 BI 专用的隔离管理网络
   dk-bi-net:
     name: data-khaos-bi-net
-  dk-net:
-    external: true
-    # 主栈未显式命名网络，Compose 默认名为 <主工程>_dk-net
-    name: ${DK_NETWORK:-data-khaos_dk-net}
 
 volumes:
   bi-mysql-data:

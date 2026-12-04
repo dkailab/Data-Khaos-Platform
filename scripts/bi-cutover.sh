@@ -12,7 +12,7 @@
 # 连接：
 #   --from-container/--from-db   源（默认 dk-mysql / data_khaos）
 #   --to-container/--to-db       目标（默认 dk-bi-mysql / data_khaos_bi）
-#   --stop "dk-visual,dk-bi-visual"  切换前停写（可选，逗号分隔容器名）
+#   --stop dk-visual                  切换前停写（可选，逗号分隔容器名）
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
