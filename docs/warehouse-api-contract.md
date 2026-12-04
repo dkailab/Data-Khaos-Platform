@@ -109,14 +109,23 @@ GET /api/query/warehouse/v1/materializations/mt_pr2_ads_region_gmv/status?bizDat
 
 | 项 | 命令 / 动作 | 结果 |
 |---|---|---|
-| 契约与凭据 | `DK_PASSWORD=admin123 bash scripts/verify-warehouse-api.sh` | 19/19 通过（签发、机器调用、固定契约、伪造拒绝、跨项目、吊销、下线、回收） |
+| 契约与凭据（审批关闭） | `DK_PASSWORD=admin123 bash scripts/verify-warehouse-api.sh` | 19/19 通过（签发、机器调用、固定契约、伪造拒绝、跨项目、吊销、下线、回收） |
+| 契约与凭据（审批开启） | 同上，加 `DK_APPROVER_TOKEN=<zhangsan JWT>`，并把 query 的 `DATA_KHAOS_WAREHOUSE_APPROVAL_REQUIRED` 置 `true` | 22/22 通过（未审批发布被拒 403、提交审批、拒绝自审、审批人批准、发布成功） |
 | 应用与配额 | `DK_PASSWORD=admin123 bash scripts/verify-warehouse-apps.sh` | 27 项通过（双应用、429、额度独立、轮换、停用、撤权、审计、委派凭据） |
+| 空分区 | 触发 `wf_pr2c_orders` 于 `2026-11-16`（源订单无行） | 全链路 SUCCESS；契约 `code=0`、`rows=[]`，`publicationId=2128668229395664897`、快照 `2128668229120724993` |
 | 有权限用户 | `lisi`（`pg_001`）调固定契约 | `code=0`，17 日 359.50 元 / 18 日 648.00 元 |
 | 跨项目用户 | `wangwu`（`pg_003`）调固定契约 | `code=404`，`资产发布不可见` |
 
+未实测项（按第 5 节约定实现，需专门造数）：
+
+- 截断：需要单日超过 100 个地区才会出现 `truncated=true`，当前样例只有 3 个地区。
+- 服务不可用：需要停用 query 或断开网关，属于部署级演练。
+- 发布后物化标记不一致：需要直接篡改 `dk_materialization_version`，验收脚本未包含。
+
 验收前置由迁移保证：`042-migrate-paas-ads-materialization.sql` 为 `pipe_pr2b_ads` 开启受管物化，
-`809-seed-paas-consumers.sql` 提供 `lisi`/`wangwu` 演示口令与 `pg_001` 的 ADS/DWS 表授权。
-未授权用户看不到上游 DWS 表时，证据链会因血缘不可见而缺少质量快照，因此两侧都要授权。
+`809-seed-paas-consumers.sql` 提供 `lisi`/`wangwu`/`zhangsan` 演示口令（`zhangsan` 为同项目审批人）
+与 `pg_001` 的 ADS/DWS 表授权。未授权用户看不到上游 DWS 表时，证据链会因血缘不可见而缺少质量快照，
+因此两侧都要授权。
 
 ## 8. 固定版本与调用命令
 
