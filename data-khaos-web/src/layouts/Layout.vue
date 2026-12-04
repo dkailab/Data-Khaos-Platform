@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import { ElMessage } from 'element-plus'
 import { ArrowDown, Fold, Expand, Menu, Grid, Bell } from '@element-plus/icons-vue'
 import { buildWorkspaces, findWorkspace } from '@/modules/workspaces'
 import { CATEGORIES } from '@/modules/registry'
@@ -8,9 +10,11 @@ import { projectLocation } from '@/views/realtime/projectContext'
 import { getUserPermission } from '@/api/permission'
 import { useModuleStore } from '@/stores/module'
 import { useUserStore } from '@/stores/user'
+import { LOCALE_LABELS, getLocale, setLocale, type AppLocale } from '@/i18n'
 import ProductDirectory from './ProductDirectory.vue'
 import NotificationInbox from '@/views/notification/NotificationInbox.vue'
 
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const user = useUserStore()
@@ -35,7 +39,14 @@ function linkLocation(path: string) {
     || path.startsWith('/realtime/') || path === '/project-workspace') ? projectLocation(path, project) : path
 }
 const portalHome = computed(() => route.name === 'Dashboard')
-const sidebarLabel = computed(() => sidebarCollapsed.value ? '展开侧栏' : '收起侧栏')
+const sidebarLabel = computed(() => t(sidebarCollapsed.value ? 'shell.expandSidebar' : 'shell.collapseSidebar'))
+const currentLocaleLabel = computed(() => LOCALE_LABELS[getLocale()])
+
+function changeLocale(command: string) {
+  if (command === getLocale()) return
+  setLocale(command as AppLocale)
+  ElMessage.success(t('shell.languageSwitched'))
+}
 
 function isFolded(title: string) {
   return foldedSections.value.has(`${workspace.value.key}:${title}`)
@@ -86,20 +97,20 @@ async function logout() {
 
 <template>
   <div class="dk-paas shell" :class="{ 'sidebar-collapsed': sidebarCollapsed || portalHome }">
-    <a class="skip-link" href="#main-content">跳到主要内容</a>
+    <a class="skip-link" href="#main-content">{{ t('shell.skipToContent') }}</a>
     <aside v-if="!portalHome" id="platform-navigation" class="sidebar" :class="{ 'is-open': menuOpen }">
-      <nav :aria-label="`${workspace.title}菜单`">
+      <nav :aria-label="t('shell.menuLabel', { workspace: t(workspace.title) })">
         <section v-for="(section, index) in workspace.sections" :key="`${workspace.key}:${section.title}`" class="nav-group">
           <h2>
             <button type="button" class="section-trigger" :aria-expanded="!isFolded(section.title)"
               :aria-controls="`workspace-menu-${index}`" @click="toggleSection(section.title)">
-              <span>{{ section.title }}</span><ArrowDown aria-hidden="true" />
+              <span>{{ t(section.title) }}</span><ArrowDown aria-hidden="true" />
             </button>
           </h2>
           <div :id="`workspace-menu-${index}`" v-show="!isFolded(section.title)">
             <RouterLink v-for="link in section.links" :key="link.path" :to="linkLocation(link.path)"
               :class="{ current: isActive(link.path, link.match) }" @click="menuOpen = false">
-              <component :is="link.icon" class="nav-icon" aria-hidden="true" />{{ link.title }}
+              <component :is="link.icon" class="nav-icon" aria-hidden="true" />{{ t(link.title) }}
             </RouterLink>
           </div>
         </section>
@@ -108,29 +119,41 @@ async function logout() {
     </aside>
     <header class="topbar">
       <div class="context">
-        <button type="button" class="portal-trigger" aria-label="产品服务" :aria-expanded="directoryOpen"
+        <button type="button" class="portal-trigger" :aria-label="t('shell.products')" :aria-expanded="directoryOpen"
           aria-haspopup="dialog" @click="directoryOpen = true">
           <span class="brand-icon"><Grid aria-hidden="true" /></span>
-          <span>产品服务</span><ArrowDown class="portal-chevron" aria-hidden="true" />
+          <span>{{ t('shell.products') }}</span><ArrowDown class="portal-chevron" aria-hidden="true" />
         </button>
-        <RouterLink to="/dashboard" class="portal-brand" :aria-label="returnToPortal ? '返回数据门户' : '数据门户'">
-          {{ returnToPortal ? '返回门户' : 'Data Khaos' }}
+        <RouterLink to="/dashboard" class="portal-brand"
+          :aria-label="t(returnToPortal ? 'shell.backToPortal' : 'shell.portalHome')">
+          {{ returnToPortal ? t('shell.backToPortal') : 'Data Khaos' }}
         </RouterLink>
         <button v-if="!portalHome" class="sidebar-toggle" type="button" :aria-label="sidebarLabel" :title="sidebarLabel"
           aria-controls="platform-navigation" :aria-expanded="!sidebarCollapsed" @click="sidebarCollapsed = !sidebarCollapsed">
           <component :is="sidebarCollapsed ? Expand : Fold" aria-hidden="true" />
         </button>
-        <button v-if="!portalHome" class="menu-toggle" type="button" aria-label="切换平台导航" aria-controls="platform-navigation"
-          :aria-expanded="menuOpen" @click="menuOpen = !menuOpen"><Menu aria-hidden="true" /></button>
-        <strong v-if="!portalHome" class="page-context">{{ workspace.title }}</strong>
+        <button v-if="!portalHome" class="menu-toggle" type="button" :aria-label="t('shell.toggleNavigation')"
+          aria-controls="platform-navigation" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen"><Menu aria-hidden="true" /></button>
+        <strong v-if="!portalHome" class="page-context">{{ t(workspace.title) }}</strong>
       </div>
       <div class="account-actions">
-        <button type="button" class="inbox-trigger" aria-label="站内消息" title="站内消息" aria-haspopup="dialog"
-          :aria-expanded="inboxOpen" @click="inboxOpen = true"><Bell aria-hidden="true" /></button>
-        <el-dropdown trigger="click" @command="logout">
-          <button type="button" class="account">{{ user.userInfo?.realName || user.userInfo?.username || '账户' }}</button>
+        <el-dropdown trigger="click" @command="changeLocale">
+          <button type="button" class="locale-trigger" :aria-label="t('shell.language')" :title="t('shell.language')">
+            {{ currentLocaleLabel }}
+          </button>
           <template #dropdown>
-            <el-dropdown-menu><el-dropdown-item command="logout">退出登录</el-dropdown-item></el-dropdown-menu>
+            <el-dropdown-menu>
+              <el-dropdown-item v-for="(label, code) in LOCALE_LABELS" :key="code" :command="code"
+                :disabled="code === getLocale()">{{ label }}</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        <button type="button" class="inbox-trigger" :aria-label="t('shell.notifications')" :title="t('shell.notifications')"
+          aria-haspopup="dialog" :aria-expanded="inboxOpen" @click="inboxOpen = true"><Bell aria-hidden="true" /></button>
+        <el-dropdown trigger="click" @command="logout">
+          <button type="button" class="account">{{ user.userInfo?.realName || user.userInfo?.username || t('shell.account') }}</button>
+          <template #dropdown>
+            <el-dropdown-menu><el-dropdown-item command="logout">{{ t('shell.signOut') }}</el-dropdown-item></el-dropdown-menu>
           </template>
         </el-dropdown>
       </div>
@@ -174,7 +197,7 @@ async function logout() {
 .account { max-width: min(120px, 24vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .context { display: flex; align-items: center; gap: 9px; }
 .page-context { margin-left: 4px; padding-left: 12px; border-left: 1px solid var(--dk-border); font-weight: 550; color: var(--dk-muted); }
-.account, .menu-toggle, .sidebar-toggle { font: inherit; background: var(--dk-surface); color: var(--dk-ink); border: 1px solid var(--dk-border); border-radius: var(--dk-radius-control); padding: 5px 10px; cursor: pointer; }
+.account, .menu-toggle, .sidebar-toggle, .locale-trigger { font: inherit; background: var(--dk-surface); color: var(--dk-ink); border: 1px solid var(--dk-border); border-radius: var(--dk-radius-control); padding: 5px 10px; cursor: pointer; }
 .menu-toggle { display: none; }
 .sidebar-toggle { display: inline-grid; place-items: center; }
 .workspace-content { margin: auto; padding: clamp(12px, 2.5vw, 28px); min-width: 0; }

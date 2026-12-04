@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ArrowRight, Close, Grid, House, Search } from '@element-plus/icons-vue'
 import { groupProducts, workspaceHome, type Workspace } from '@/modules/workspaces'
 
+const { t } = useI18n()
 const props = defineProps<{ workspaces: Workspace[]; current: string }>()
 const open = defineModel<boolean>({ required: true })
 const dialog = ref<HTMLDialogElement>()
@@ -14,14 +16,16 @@ const active = ref('')
 const groups = computed(() => groupProducts(props.workspaces))
 const filtered = computed(() => {
   const keyword = query.value.trim().toLocaleLowerCase()
+  // 搜索同时匹配当前语言的展示名与中文原名，切到英文后输入中文仍能命中。
+  const hit = (label: string) => !keyword || `${t(label)} ${label}`.toLocaleLowerCase().includes(keyword)
   return groups.value
     .filter(group => !active.value || group.key === active.value)
     .map(group => ({
       ...group,
       workspaces: group.workspaces.flatMap(workspace => {
-        const matchesWorkspace = !keyword || [group.title, workspace.title].some(label => label.toLocaleLowerCase().includes(keyword))
+        const matchesWorkspace = hit(group.title) || hit(workspace.title)
         const links = workspace.sections.flatMap(section => section.links)
-          .filter(link => matchesWorkspace || link.title.toLocaleLowerCase().includes(keyword))
+          .filter(link => matchesWorkspace || hit(link.title))
         return links.length ? [{ workspace, links }] : []
       }),
     })).filter(group => group.workspaces.length)
@@ -50,35 +54,36 @@ function selectGroup(key: string) {
   <dialog ref="dialog" class="product-directory" aria-labelledby="product-directory-title" @close="open = false" @click.self="open = false">
     <div class="directory-frame">
       <header class="directory-header">
-        <div><span class="directory-brand">Data Khaos</span><h2 id="product-directory-title">产品目录</h2></div>
+        <div><span class="directory-brand">Data Khaos</span><h2 id="product-directory-title">{{ t('shell.directoryTitle') }}</h2></div>
         <label class="directory-search">
           <Search aria-hidden="true" />
-          <input ref="searchInput" v-model="query" type="search" placeholder="搜索产品或功能" aria-label="搜索产品或功能" maxlength="100" />
+          <input ref="searchInput" v-model="query" type="search" :placeholder="t('shell.directorySearch')"
+            :aria-label="t('shell.directorySearch')" maxlength="100" />
         </label>
-        <button type="button" class="close-directory" aria-label="关闭产品目录" @click="open = false"><Close /></button>
+        <button type="button" class="close-directory" :aria-label="t('shell.directoryClose')" @click="open = false"><Close /></button>
       </header>
       <div class="directory-body">
-        <nav class="directory-rail" aria-label="产品分类">
-          <RouterLink to="/dashboard" class="rail-home" @click="open = false"><House aria-hidden="true" />门户首页</RouterLink>
-          <button type="button" :aria-pressed="!active" @click="selectGroup('')"><Grid aria-hidden="true" />全部产品</button>
+        <nav class="directory-rail" :aria-label="t('shell.directoryCategories')">
+          <RouterLink to="/dashboard" class="rail-home" @click="open = false"><House aria-hidden="true" />{{ t('门户首页') }}</RouterLink>
+          <button type="button" :aria-pressed="!active" @click="selectGroup('')"><Grid aria-hidden="true" />{{ t('shell.directoryAll') }}</button>
           <button v-for="group in groups" :key="group.key" type="button" :aria-pressed="active === group.key"
-            @click="selectGroup(group.key)">{{ group.title }}</button>
+            @click="selectGroup(group.key)">{{ t(group.title) }}</button>
         </nav>
-        <div ref="results" class="directory-results" aria-label="产品及功能" role="region">
+        <div ref="results" class="directory-results" :aria-label="t('shell.directoryResults')" role="region">
           <div v-if="filtered.length" class="directory-columns">
             <section v-for="group in filtered" :key="group.key">
-              <h3>{{ group.title }}</h3>
+              <h3>{{ t(group.title) }}</h3>
               <div v-for="{ workspace, links } in group.workspaces" :key="workspace.key" class="directory-product">
                 <RouterLink :to="workspaceHome(workspace)" class="product-title" :class="{ current: workspace.key === current }"
                   @click="open = false">
-                  <component :is="workspace.icon" aria-hidden="true" />{{ workspace.title }}<ArrowRight class="product-arrow" aria-hidden="true" />
+                  <component :is="workspace.icon" aria-hidden="true" />{{ t(workspace.title) }}<ArrowRight class="product-arrow" aria-hidden="true" />
                 </RouterLink>
                 <RouterLink v-for="link in links" :key="link.path" :to="link.path" class="product-link"
-                  @click="open = false">{{ link.title }}</RouterLink>
+                  @click="open = false">{{ t(link.title) }}</RouterLink>
               </div>
             </section>
           </div>
-          <p v-else class="directory-empty">当前分类没有匹配的产品或功能。</p>
+          <p v-else class="directory-empty">{{ t('shell.directoryEmpty') }}</p>
         </div>
       </div>
     </div>

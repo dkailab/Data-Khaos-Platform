@@ -5,7 +5,7 @@
       <div class="header-left">
         <div class="header-back" @click="goBack"><el-icon><ArrowLeft /></el-icon></div>
         <div class="header-logo"><el-icon :size="20"><DataAnalysis /></el-icon></div>
-        <span class="header-title">{{ dashboard.name || '仪表板' }}</span>
+        <span class="header-title">{{ dashboard.name ? t(dashboard.name) : t('dbView.dashboard') }}</span>
         <el-tag v-if="dashboard.status === 2" type="success" size="small" effect="plain">v{{ dashboard.version }}</el-tag>
       </div>
       <div class="header-tabs">
@@ -17,7 +17,7 @@
           @click="activeBoardId = board.id"
         >
           <el-icon><component :is="board.icon || 'DataAnalysis'" /></el-icon>
-          {{ board.name }}
+          {{ t(board.name) }}
         </div>
       </div>
       <div class="header-right">
@@ -26,14 +26,14 @@
           v-model="bizDate"
           type="date"
           value-format="YYYY-MM-DD"
-          aria-label="业务日"
+          :aria-label="t('dbView.bizDate')"
           :clearable="false"
           style="width: 148px"
         />
         <el-button :icon="Refresh" circle size="small" @click="refreshAll" />
         <el-button :icon="theme === 'dark' ? Sunny : Moon" circle size="small" @click="toggleTheme" />
         <el-button :icon="FullScreen" circle size="small" @click="fullscreen = true" />
-        <el-button type="primary" :icon="Edit" size="small" @click="goEdit">编辑</el-button>
+        <el-button type="primary" :icon="Edit" size="small" @click="goEdit">{{ t('dbView.edit') }}</el-button>
       </div>
     </header>
 
@@ -68,7 +68,7 @@
             </ChartRenderer>
             <div v-else class="item-placeholder">
               <el-icon :size="28"><DataAnalysis /></el-icon>
-              <span>{{ item.id && itemErrors[item.id] ? itemErrors[item.id] : '数据加载中...' }}</span>
+              <span>{{ item.id && itemErrors[item.id] ? itemErrors[item.id] : t('dbView.loading') }}</span>
             </div>
           </div>
         </div>
@@ -81,11 +81,11 @@
         <el-table v-if="drillResult?.rows?.length" :data="drillResult.rows" border size="small" max-height="400">
           <el-table-column v-for="c in drillColumns" :key="c" :prop="c" :label="c" min-width="120" />
         </el-table>
-        <el-empty v-else-if="!drillLoading" description="暂无明细" :image-size="60" />
+        <el-empty v-else-if="!drillLoading" :description="t('dbView.noDetail')" :image-size="60" />
       </div>
       <template #footer>
-        <el-button :icon="Download" :disabled="drillLoading || !drillResult" :loading="drillExporting" @click="exportDrill">导出</el-button>
-        <el-button type="primary" @click="drillDialog = false">关闭</el-button>
+        <el-button :icon="Download" :disabled="drillLoading || !drillResult" :loading="drillExporting" @click="exportDrill">{{ t('dbView.export') }}</el-button>
+        <el-button type="primary" @click="drillDialog = false">{{ t('dbView.close') }}</el-button>
       </template>
     </el-dialog>
   </div>
@@ -93,6 +93,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, DataAnalysis, Download, Edit, FullScreen, Moon, Refresh, Sunny } from '@element-plus/icons-vue'
@@ -105,6 +106,7 @@ import type { ChartType, DashboardBoard, QueryResult, VisualDashboard, VisualDas
 
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 const dashboardId = ref(route.params.id as string)
 const bizDate = computed({
   get() {
@@ -140,7 +142,9 @@ const refreshTimers: Record<string, ReturnType<typeof setInterval>> = {}
 const drillDialog = ref(false)
 const drillLoading = ref(false)
 const drillExporting = ref(false)
-const drillTitle = ref('')
+const drillMeta = ref<{ title: string; column: string; value: string } | null>(null)
+// 下钻标题跟随语言切换，同时用作 CSV 文件名。
+const drillTitle = computed(() => (drillMeta.value ? t('dbView.drillTitle', drillMeta.value) : ''))
 const drillResult = ref<QueryResult>()
 let activeDrill: { id: string; request: ItemDrillRequest } | undefined
 const drillColumns = computed(() => (drillResult.value?.columns || []).map((c) => c.columnName ?? ''))
@@ -208,19 +212,26 @@ function publicationLink(item: VisualDashboardItem, row: Record<string, unknown>
   }
 }
 
+const ORDER_TITLE_SUFFIX = '（最近业务日）'
+
 function displayTitle(item: VisualDashboardItem) {
-  const title = item.title || getDefaultTitle(item.chartType)
-  if (!isOrderDashboardItem(item)) return title
-  return item.id === 'it_pr2_03' ? '近两日 GMV' : title.replace('（最近业务日）', '')
+  if (item.id === 'it_pr2_03') return t('dbView.trendTitle')
+  // 订单看板的标题在数据里带「（最近业务日）」后缀，先去掉后缀再翻译，
+  // 否则语言包里查不到整串，英文界面会回落成中文。
+  const raw = item.title || ''
+  const title = isOrderDashboardItem(item) ? raw.replace(ORDER_TITLE_SUFFIX, '') : raw
+  return title ? t(title) : getDefaultTitle(item.chartType)
 }
 
 function getDefaultTitle(type?: string) {
   const map: Record<string, string> = {
-    BAR: '柱状图', LINE: '折线图', PIE: '饼图', AREA: '面积图', SCATTER: '散点图',
-    HEATMAP: '热力图', GAUGE: '仪表盘', TREEMAP: '树形图', BOXPLOT: '箱型图',
-    MAP: '地图', TABLE: '表格', NUMBER: '指标卡', FUNNEL: '漏斗图', RADAR: '雷达图',
+    BAR: t('dbView.chartBar'), LINE: t('dbView.chartLine'), PIE: t('dbView.chartPie'),
+    AREA: t('dbView.chartArea'), SCATTER: t('dbView.chartScatter'), HEATMAP: t('dbView.chartHeatmap'),
+    GAUGE: t('dbView.chartGauge'), TREEMAP: t('dbView.chartTreemap'), BOXPLOT: t('dbView.chartBoxplot'),
+    MAP: t('dbView.chartMap'), TABLE: t('dbView.chartTable'), NUMBER: t('dbView.chartNumber'),
+    FUNNEL: t('dbView.chartFunnel'), RADAR: t('dbView.chartRadar'),
   }
-  return map[type || 'TABLE'] || '组件'
+  return map[type || 'TABLE'] || t('dbView.component')
 }
 
 async function loadAll() {
@@ -228,7 +239,7 @@ async function loadAll() {
   try {
     dashboard.value = await getDashboard(dashboardId.value)
     boards.value = (await listBoards(dashboardId.value) || []).flatMap(board =>
-      board.id ? [{ ...board, id: board.id, name: board.boardName || '分析板' }] : [],
+      board.id ? [{ ...board, id: board.id, name: board.boardName || t('dbView.board') }] : [],
     )
     if (boards.value.length) {
       activeBoardId.value = boards.value[0].id
@@ -264,7 +275,7 @@ async function refreshItem(item: VisualDashboardItem) {
   } catch (error) {
     if (itemRequests[id] === request) {
       delete results[id]
-      itemErrors[id] = error instanceof Error ? error.message : '读取数据失败'
+      itemErrors[id] = error instanceof Error ? error.message : t('dbView.readFailed')
     }
   } finally {
     if (itemRequests[id] === request) loadingItems[id] = false
@@ -294,7 +305,7 @@ function fitCanvas() {
 
 async function refreshAll() {
   await loadAll()
-  ElMessage.success('刷新完成')
+  ElMessage.success(t('dbView.refreshDone'))
 }
 
 function toggleTheme() {
@@ -312,7 +323,7 @@ async function onDrill(item: VisualDashboardItem, payload: { column: string; val
   const request = itemDrillRequest(item, results[item.id], payload)
   const drill = { id: item.id, request }
   activeDrill = drill
-  drillTitle.value = `${displayTitle(item)} · ${payload.column} = ${payload.value}`
+  drillMeta.value = { title: displayTitle(item), column: payload.column, value: payload.value }
   drillDialog.value = true
   drillLoading.value = true
   drillResult.value = undefined
@@ -352,7 +363,7 @@ async function exportDrill() {
     const csv = await exportOrderDrill(drill.id, drill.request)
     if (activeDrill === drill) downloadCSV(csv, `${drillTitle.value}.csv`)
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '导出失败')
+    ElMessage.error(error instanceof Error ? error.message : t('dbView.exportFailed'))
   } finally {
     drillExporting.value = false
   }

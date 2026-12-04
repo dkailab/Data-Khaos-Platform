@@ -1,5 +1,7 @@
 <template>
-  <router-view />
+  <el-config-provider :locale="epLocale">
+    <router-view />
+  </el-config-provider>
   <!-- 全站常驻水印：Data khaos 半透明倾斜平铺 -->
   <div class="global-watermark" aria-hidden="true">
     <div v-for="i in watermarkRows" :key="i" class="watermark-row">
@@ -9,9 +11,18 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import zhCn from 'element-plus/es/locale/lang/zh-cn'
+import en from 'element-plus/es/locale/lang/en'
+
 // 依据屏幕尺寸平铺水印密度（1920x1080 基准约 6 行 x 1 列）
 const watermarkRows = 8
 const watermarkCols = 1
+
+// Element Plus 自身的组件文案（分页、日期面板、空数据等）跟随应用语言切换。
+const { locale } = useI18n()
+const epLocale = computed(() => (locale.value === 'en-US' ? en : zhCn))
 </script>
 
 <style>

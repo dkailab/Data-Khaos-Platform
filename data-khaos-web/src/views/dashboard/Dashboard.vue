@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ArrowRight, Connection, Odometer, PieChart } from '@element-plus/icons-vue'
 import portalArt from '@/assets/portal-data-core.webp'
 import { useModuleStore } from '@/stores/module'
 import { buildWorkspaces, describeWorkspace, groupProducts, workspaceHome } from '@/modules/workspaces'
 
+const { t } = useI18n()
 const modules = useModuleStore()
 const products = computed(() => modules.loaded
   ? groupProducts(buildWorkspaces(modules.categories, modules.systemCategory, modules.canConfig)).flatMap(group => group.workspaces)
@@ -22,12 +24,12 @@ const products = computed(() => modules.loaded
         <div class="hero-copy">
           <h1 id="portal-title">Data Khaos</h1>
           <p class="hero-subtitle">DATA + AI</p>
-          <p class="hero-description">统一的数据工程与治理能力，为业务分析与 AI 应用提供可靠的数据基础。</p>
-          <a href="#products" class="hero-action">探索产品 <ArrowRight aria-hidden="true" /></a>
-          <ul class="hero-capabilities" aria-label="核心能力">
-            <li><Connection aria-hidden="true" />数据接入</li>
-            <li><Odometer aria-hidden="true" />资产与治理</li>
-            <li><PieChart aria-hidden="true" />BI 分析</li>
+          <p class="hero-description">{{ t('portal.description') }}</p>
+          <a href="#products" class="hero-action">{{ t('portal.explore') }} <ArrowRight aria-hidden="true" /></a>
+          <ul class="hero-capabilities" :aria-label="t('portal.capabilities')">
+            <li><Connection aria-hidden="true" />{{ t('portal.capabilityIngest') }}</li>
+            <li><Odometer aria-hidden="true" />{{ t('portal.capabilityGovern') }}</li>
+            <li><PieChart aria-hidden="true" />{{ t('portal.capabilityBi') }}</li>
           </ul>
         </div>
       </div>
@@ -35,17 +37,17 @@ const products = computed(() => modules.loaded
 
     <section id="products" class="portal-products" aria-labelledby="products-title">
       <div class="products-heading">
-        <h2 id="products-title">产品与工作区</h2>
-        <p>选择一个工作区开始工作。</p>
+        <h2 id="products-title">{{ t('portal.productsTitle') }}</h2>
+        <p>{{ t('portal.productsHint') }}</p>
       </div>
       <div v-if="products.length" class="product-grid">
         <RouterLink v-for="product in products" :key="product.key" :to="workspaceHome(product)" class="dk-panel product-card">
           <span class="product-icon"><component :is="product.icon" aria-hidden="true" /></span>
-          <div><h3>{{ product.title }}</h3><p>{{ describeWorkspace(product.key) }}</p></div>
+          <div><h3>{{ t(product.title) }}</h3><p>{{ t(describeWorkspace(product.key)) }}</p></div>
           <ArrowRight class="card-arrow" aria-hidden="true" />
         </RouterLink>
       </div>
-      <p v-else class="products-pending">暂无可用产品入口。</p>
+      <p v-else class="products-pending">{{ t('portal.productsEmpty') }}</p>
     </section>
   </div>
 </template>

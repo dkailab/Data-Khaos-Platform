@@ -3,17 +3,17 @@
     <!-- 头部 banner -->
     <div className="page-header">
       <div class="header-content">
-        <h1 class="page-title">仪表板设计器</h1>
-        <p class="page-subtitle">拖拉拽构建数据可视化看板 · 像素级精准排版</p>
+        <h1 class="page-title">{{ t('dbList.title') }}</h1>
+        <p class="page-subtitle">{{ t('dbList.subtitle') }}</p>
       </div>
       <div class="header-actions">
-        <el-button type="primary" :icon="Plus" size="large" @click="openCreate">新建仪表板</el-button>
+        <el-button type="primary" :icon="Plus" size="large" @click="openCreate">{{ t('dbList.create') }}</el-button>
       </div>
     </div>
 
     <!-- 快速模板 -->
     <section class="quick-templates">
-      <div class="section-title">快速开始</div>
+      <div class="section-title">{{ t('dbList.quickStart') }}</div>
       <div class="template-grid">
         <div
           v-for="tpl in templates"
@@ -25,7 +25,7 @@
             <el-icon :size="28"><component :is="tpl.icon" /></el-icon>
           </div>
           <div class="tpl-info">
-            <span class="tpl-name">{{ tpl.name }}</span>
+            <span class="tpl-name">{{ t(tpl.name) }}</span>
           </div>
         </div>
         <div class="template-card blank-card" @click="openCreate">
@@ -33,7 +33,7 @@
             <el-icon :size="32"><Plus /></el-icon>
           </div>
           <div class="tpl-info">
-            <span class="tpl-name">空白画布</span>
+            <span class="tpl-name">{{ t('dbList.blankCanvas') }}</span>
           </div>
         </div>
       </div>
@@ -42,11 +42,11 @@
     <!-- 仪表板列表 -->
     <section class="dashboard-section">
       <div class="section-header">
-        <div class="section-title">我的仪表板</div>
+        <div class="section-title">{{ t('dbList.mine') }}</div>
         <div class="section-tools">
           <el-input
             v-model="query.keyword"
-            placeholder="搜索仪表板..."
+            :placeholder="t('dbList.searchHint')"
             clearable
             style="width: 240px"
             :prefix-icon="Search"
@@ -74,10 +74,10 @@
             </div>
           </div>
           <div class="card-info">
-            <div class="card-title">{{ item.name || '未命名仪表板' }}</div>
+            <div class="card-title">{{ item.name || t('dbList.untitled') }}</div>
             <div class="card-meta">
-              <el-tag v-if="item.status === 2" type="success" size="small">已上线</el-tag>
-              <el-tag v-else type="warning" size="small">草稿</el-tag>
+              <el-tag v-if="item.status === 2" type="success" size="small">{{ t('dbList.online') }}</el-tag>
+              <el-tag v-else type="warning" size="small">{{ t('dbList.draft') }}</el-tag>
               <span class="card-time">{{ formatTime(item.updateTime || item.createTime) }}</span>
             </div>
           </div>
@@ -86,11 +86,11 @@
               <el-button :icon="More" circle size="small" />
               <template #dropdown>
                 <el-dropdown-menu>
-                  <el-dropdown-item command="edit"><el-icon><Edit /></el-icon>编辑</el-dropdown-item>
-                  <el-dropdown-item command="duplicate"><el-icon><CopyDocument /></el-icon>复制</el-dropdown-item>
-                  <el-dropdown-item v-if="item.status !== 2" command="publish" divided><el-icon><Top /></el-icon>上线</el-dropdown-item>
-                  <el-dropdown-item v-else command="unpublish"><el-icon><Bottom /></el-icon>下线</el-dropdown-item>
-                  <el-dropdown-item command="delete" divided type="danger"><el-icon><Delete /></el-icon>删除</el-dropdown-item>
+                  <el-dropdown-item command="edit"><el-icon><Edit /></el-icon>{{ t('common.edit') }}</el-dropdown-item>
+                  <el-dropdown-item command="duplicate"><el-icon><CopyDocument /></el-icon>{{ t('dbList.duplicate') }}</el-dropdown-item>
+                  <el-dropdown-item v-if="item.status !== 2" command="publish" divided><el-icon><Top /></el-icon>{{ t('dbList.publish') }}</el-dropdown-item>
+                  <el-dropdown-item v-else command="unpublish"><el-icon><Bottom /></el-icon>{{ t('dbList.unpublish') }}</el-dropdown-item>
+                  <el-dropdown-item command="delete" divided type="danger"><el-icon><Delete /></el-icon>{{ t('common.delete') }}</el-dropdown-item>
                 </el-dropdown-menu>
               </template>
             </el-dropdown>
@@ -100,41 +100,41 @@
 
       <!-- 列表视图 -->
       <el-table v-else v-loading="loading" :data="list" border stripe style="width: 100%">
-        <el-table-column prop="name" label="仪表板名称" min-width="200">
+        <el-table-column prop="name" :label="t('dbList.name')" min-width="200">
           <template #default="{ row }">
             <div class="list-name-cell">
               <div class="list-thumb" :style="getCardStyle(row)"></div>
-              <span>{{ row.name || '未命名仪表板' }}</span>
+              <span>{{ row.name || t('dbList.untitled') }}</span>
             </div>
           </template>
         </el-table-column>
-        <el-table-column prop="description" label="描述" min-width="250" show-overflow-tooltip />
-        <el-table-column label="状态" width="100">
+        <el-table-column prop="description" :label="t('dbList.description')" min-width="250" show-overflow-tooltip />
+        <el-table-column :label="t('common.status')" width="100">
           <template #default="{ row }">
-            <el-tag v-if="row.status === 2" type="success" size="small">已上线</el-tag>
-            <el-tag v-else type="warning" size="small">草稿</el-tag>
+            <el-tag v-if="row.status === 2" type="success" size="small">{{ t('dbList.online') }}</el-tag>
+            <el-tag v-else type="warning" size="small">{{ t('dbList.draft') }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="version" label="版本" width="70" />
-        <el-table-column prop="createBy" label="创建人" width="120" />
-        <el-table-column prop="updateTime" label="更新时间" width="170">
+        <el-table-column prop="version" :label="t('dbList.version')" width="70" />
+        <el-table-column prop="createBy" :label="t('dbList.creator')" width="120" />
+        <el-table-column prop="updateTime" :label="t('dbList.updateTime')" width="170">
           <template #default="{ row }">
             {{ formatTime(row.updateTime || row.createTime) }}
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
+        <el-table-column :label="t('common.actions')" width="200" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openEditor(row)">编辑</el-button>
-            <el-button link @click="previewDashboard(row)">预览</el-button>
-            <el-button v-if="row.status !== 2" link type="success" @click="handlePublish(row)">上线</el-button>
-            <el-button v-else link type="warning" @click="handleUnpublish(row)">下线</el-button>
-            <el-button link type="danger" @click="handleDelete(row)">删除</el-button>
+            <el-button link type="primary" @click="openEditor(row)">{{ t('common.edit') }}</el-button>
+            <el-button link @click="previewDashboard(row)">{{ t('dbList.preview') }}</el-button>
+            <el-button v-if="row.status !== 2" link type="success" @click="handlePublish(row)">{{ t('dbList.publish') }}</el-button>
+            <el-button v-else link type="warning" @click="handleUnpublish(row)">{{ t('dbList.unpublish') }}</el-button>
+            <el-button link type="danger" @click="handleDelete(row)">{{ t('common.delete') }}</el-button>
           </template>
         </el-table-column>
       </el-table>
 
-      <el-empty v-if="!loading && !list.length" description="暂无仪表板，点击上方按钮创建" :image-size="100">
-        <el-button type="primary" :icon="Plus" @click="openCreate">新建仪表板</el-button>
+      <el-empty v-if="!loading && !list.length" :description="t('dbList.empty')" :image-size="100">
+        <el-button type="primary" :icon="Plus" @click="openCreate">{{ t('dbList.create') }}</el-button>
       </el-empty>
 
       <el-pagination
@@ -149,53 +149,54 @@
     </section>
 
     <!-- 新建仪表板对话框 -->
-    <el-dialog v-model="dialogVisible" :title="isEdit ? '编辑仪表板' : '新建仪表板'" width="560px" destroy-on-close>
+    <el-dialog v-model="dialogVisible" :title="isEdit ? t('dbList.editTitle') : t('dbList.createTitle')" width="560px" destroy-on-close>
       <el-form ref="formRef" :model="form" :rules="formRules" label-width="100px">
-        <el-form-item label="名称" prop="name">
-          <el-input v-model="form.name" placeholder="请输入仪表板名称" />
+        <el-form-item :label="t('dbList.nameLabel')" prop="name">
+          <el-input v-model="form.name" :placeholder="t('dbList.namePlaceholder')" />
         </el-form-item>
-        <el-form-item label="描述">
-          <el-input v-model="form.description" type="textarea" :rows="2" placeholder="仪表板描述" />
+        <el-form-item :label="t('dbList.description')">
+          <el-input v-model="form.description" type="textarea" :rows="2" :placeholder="t('dbList.descriptionPlaceholder')" />
         </el-form-item>
-        <el-form-item label="画布尺寸">
+        <el-form-item :label="t('dbList.canvasSize')">
           <el-select v-model="form.canvasPreset" style="width: 100%" @change="onPresetChange">
             <el-option v-for="p in canvasPresets" :key="p.value" :label="p.label" :value="p.value" />
           </el-select>
         </el-form-item>
         <el-row :gutter="12">
           <el-col :span="12">
-            <el-form-item label="宽度">
+            <el-form-item :label="t('dbList.width')">
               <el-input-number v-model="form.canvasWidth" :min="375" :max="7680" style="width: 100%" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="高度">
+            <el-form-item :label="t('dbList.height')">
               <el-input-number v-model="form.canvasHeight" :min="300" :max="4320" style="width: 100%" />
             </el-form-item>
           </el-col>
         </el-row>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submit">创建</el-button>
+        <el-button @click="dialogVisible = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="submitting" @click="submit">{{ isEdit ? t('common.save') : t('dbList.createSubmit') }}</el-button>
       </template>
     </el-dialog>
 
     <!-- 版本历史对话框 -->
-    <el-dialog v-model="versionDialog" title="版本历史" width="640px" destroy-on-close>
+    <el-dialog v-model="versionDialog" :title="t('dbList.versionHistory')" width="640px" destroy-on-close>
       <el-table :data="versions" border size="small">
-        <el-table-column prop="version" label="版本" width="70" />
-        <el-table-column prop="remark" label="发布说明" min-width="160" />
-        <el-table-column prop="createBy" label="发布人" width="110" />
-        <el-table-column prop="createTime" label="发布时间" width="170" />
+        <el-table-column prop="version" :label="t('dbList.version')" width="70" />
+        <el-table-column prop="remark" :label="t('dbList.remark')" min-width="160" />
+        <el-table-column prop="createBy" :label="t('dbList.publisher')" width="110" />
+        <el-table-column prop="createTime" :label="t('dbList.publishTime')" width="170" />
       </el-table>
     </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import {
@@ -205,8 +206,10 @@ import {
 import { createDashboard, dashboardVersions, deleteDashboard, pageDashboards, publishDashboard, saveItem, unpublishDashboard, updateDashboard } from '@/api/visual'
 import { martModelDetail, pageMartMarket, queryMart } from '@/api/mart'
 import type { VisualDashboard, VisualDashboardVersion } from '@/types'
+import { getLocale } from '@/i18n'
 
 const router = useRouter()
+const { t } = useI18n()
 
 // ============ 状态 ============
 const loading = ref(false)
@@ -226,17 +229,17 @@ const form = reactive<any>({
   canvasWidth: 1920,
   canvasHeight: 1080,
 })
-const formRules: FormRules = {
-  name: [{ required: true, message: '请输入仪表板名称', trigger: 'blur' }],
-}
+const formRules = computed<FormRules>(() => ({
+  name: [{ required: true, message: t('dbList.nameRequired'), trigger: 'blur' }],
+}))
 
-const canvasPresets = [
-  { label: '数据大屏 1920×1080', value: '1920x1080', width: 1920, height: 1080 },
-  { label: '指挥大屏 3840×2160', value: '3840x2160', width: 3840, height: 2160 },
-  { label: 'PC报表 1440×900', value: '1440x900', width: 1440, height: 900 },
-  { label: 'PC宽屏 1920×1200', value: '1920x1200', width: 1920, height: 1200 },
-  { label: '移动端 375×667', value: '375x667', width: 375, height: 667 },
-]
+const canvasPresets = computed(() => [
+  { label: t('dbList.presetDataWall'), value: '1920x1080', width: 1920, height: 1080 },
+  { label: t('dbList.presetCommandWall'), value: '3840x2160', width: 3840, height: 2160 },
+  { label: t('dbList.presetPcReport'), value: '1440x900', width: 1440, height: 900 },
+  { label: t('dbList.presetPcWide'), value: '1920x1200', width: 1920, height: 1200 },
+  { label: t('dbList.presetMobile'), value: '375x667', width: 375, height: 667 },
+])
 
 const templates = [
   { code: 'bigscreen', name: '数据大屏', icon: 'Monitor', gradient: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)' },
@@ -263,7 +266,7 @@ async function load() {
 }
 
 function onPresetChange(val: string) {
-  const preset = canvasPresets.find((p) => p.value === val)
+  const preset = canvasPresets.value.find((p) => p.value === val)
   if (preset) {
     form.canvasWidth = preset.width
     form.canvasHeight = preset.height
@@ -288,7 +291,7 @@ function createFromTemplate(tpl: any) {
     createDemoDashboard(tpl)
     return
   }
-  const preset = canvasPresets.find((p) => {
+  const preset = canvasPresets.value.find((p) => {
     if (tpl.code === 'bigscreen') return p.value === '1920x1080'
     if (tpl.code === 'report') return p.value === '1440x900'
     if (tpl.code === 'mobile') return p.value === '375x667'
@@ -296,7 +299,7 @@ function createFromTemplate(tpl: any) {
   })
   Object.assign(form, {
     id: undefined,
-    name: tpl.name + ' - ' + new Date().toLocaleDateString(),
+    name: t(tpl.name) + ' - ' + new Date().toLocaleDateString(getLocale()),
     description: '',
     canvasPreset: preset?.value || '1920x1080',
     canvasWidth: preset?.width || 1920,
@@ -317,11 +320,11 @@ async function createDemoDashboard(tpl: any) {
     const page = await pageMartMarket({ current: 1, size: 20 })
     const model = (page.records || []).find((m) => (m.metricCount || 0) > 0)
     if (!model || !model.id) {
-      ElMessage.warning('暂无已发布模型，请先在「数据集市」发布并关联指标')
+      ElMessage.warning(t('dbList.demoNoModel'))
       return
     }
     if (!model.datasourceId) {
-      ElMessage.warning(`模型「${model.modelName}」未关联数据源，无法生成 demo`)
+      ElMessage.warning(t('dbList.demoNoSource', { name: model.modelName }))
       return
     }
 
@@ -330,7 +333,7 @@ async function createDemoDashboard(tpl: any) {
     const metrics = (detail.metrics || []).filter((x) => x.metricCode)
     const dimensions = (detail.dimensions || []).filter((x) => x.dimCode)
     if (!metrics.length) {
-      ElMessage.warning(`模型「${model.modelName}」暂无指标`)
+      ElMessage.warning(t('dbList.demoNoMetric', { name: model.modelName }))
       return
     }
     const metric = metrics[0]
@@ -348,7 +351,7 @@ async function createDemoDashboard(tpl: any) {
     // 4. 创建仪表板并保存组件
     const canvas = tpl.canvas || { width: 1440, height: 900 }
     const dashboardId = await createDashboard({
-      name: tpl.name + ' - ' + new Date().toLocaleDateString(),
+      name: t(tpl.name) + ' - ' + new Date().toLocaleDateString(getLocale()),
       layout: JSON.stringify({ canvasWidth: canvas.width, canvasHeight: canvas.height }),
       refreshInterval: 60,
       status: 1,
@@ -390,10 +393,10 @@ async function createDemoDashboard(tpl: any) {
       zIndex: 1,
     })
 
-    ElMessage.success('demo 看板已生成，可继续拖拽指标/维度搭建')
+    ElMessage.success(t('dbList.demoCreated'))
     router.push({ name: 'VisualDashboardEdit', params: { id: dashboardId } })
   } catch (e: any) {
-    ElMessage.error(e?.message || '生成 demo 失败')
+    ElMessage.error(e?.message || t('dbList.demoFailed'))
   } finally {
     demoCreating.value = false
   }
@@ -411,10 +414,10 @@ async function submit() {
     }
     if (isEdit.value && form.id) {
       await updateDashboard(payload)
-      ElMessage.success('保存成功')
+      ElMessage.success(t('dbList.saved'))
     } else {
       const res = await createDashboard(payload)
-      ElMessage.success('创建成功')
+      ElMessage.success(t('dbList.created'))
     }
     dialogVisible.value = false
     load()
@@ -424,22 +427,22 @@ async function submit() {
 }
 
 async function handleDelete(row: VisualDashboard) {
-  await ElMessageBox.confirm(`确认删除仪表板「${row.name}」吗？将级联删除其组件与版本。`, '提示', { type: 'warning' })
+  await ElMessageBox.confirm(t('dbList.deleteConfirm', { name: row.name }), t('common.prompt'), { type: 'warning' })
   await deleteDashboard(row.id!)
-  ElMessage.success('删除成功')
+  ElMessage.success(t('dbList.deleted'))
   load()
 }
 
 async function handlePublish(row: VisualDashboard) {
-  const { value } = await ElMessageBox.prompt('请输入发布说明（可选）', '上线仪表板', {
-    confirmButtonText: '确认上线',
-    cancelButtonText: '取消',
+  const { value } = await ElMessageBox.prompt(t('dbList.publishPrompt'), t('dbList.publishTitle'), {
+    confirmButtonText: t('dbList.publishConfirm'),
+    cancelButtonText: t('common.cancel'),
     inputType: 'textarea',
   }).catch(() => ({ value: '' }))
   submitting.value = true
   try {
     const v = await publishDashboard(row.id!, value || undefined)
-    ElMessage.success(`已上线，版本号 v${v}`)
+    ElMessage.success(t('dbList.published', { n: v }))
     load()
   } finally {
     submitting.value = false
@@ -447,9 +450,9 @@ async function handlePublish(row: VisualDashboard) {
 }
 
 async function handleUnpublish(row: VisualDashboard) {
-  await ElMessageBox.confirm(`确认下线仪表板「${row.name}」？`, '提示', { type: 'warning' })
+  await ElMessageBox.confirm(t('dbList.unpublishConfirm', { name: row.name }), t('common.prompt'), { type: 'warning' })
   await unpublishDashboard(row.id!)
-  ElMessage.success('已下线')
+  ElMessage.success(t('dataset.offlineSuccess'))
   load()
 }
 
@@ -465,9 +468,9 @@ async function handleAction(cmd: string, row: VisualDashboard) {
   switch (cmd) {
     case 'edit': openEditor(row); break
     case 'duplicate': {
-      const newDash = { ...row, name: row.name + ' 副本', status: 1 }
+      const newDash = { ...row, name: row.name + t('dbList.copySuffix'), status: 1 }
       await createDashboard(newDash)
-      ElMessage.success('已复制')
+      ElMessage.success(t('dbList.copied'))
       load()
       break
     }
@@ -490,16 +493,16 @@ function getCardStyle(row: VisualDashboard): Record<string, string> {
   }
 }
 
-function formatTime(t?: string): string {
-  if (!t) return '-'
-  const d = new Date(t)
+function formatTime(value?: string): string {
+  if (!value) return '-'
+  const d = new Date(value)
   const now = new Date()
   const diff = now.getTime() - d.getTime()
-  if (diff < 60000) return '刚刚'
-  if (diff < 3600000) return `${Math.floor(diff / 60000)}分钟前`
-  if (diff < 86400000) return `${Math.floor(diff / 3600000)}小时前`
-  if (diff < 604800000) return `${Math.floor(diff / 86400000)}天前`
-  return d.toLocaleDateString()
+  if (diff < 60000) return t('time.justNow')
+  if (diff < 3600000) return t('time.minutesAgo', { n: Math.floor(diff / 60000) })
+  if (diff < 86400000) return t('time.hoursAgo', { n: Math.floor(diff / 3600000) })
+  if (diff < 604800000) return t('time.daysAgo', { n: Math.floor(diff / 86400000) })
+  return d.toLocaleDateString(getLocale())
 }
 
 onMounted(load)

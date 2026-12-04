@@ -40,50 +40,53 @@
           <el-icon :size="26" color="#fff"><DataAnalysis /></el-icon>
           <span class="brand-name">Data-Khaos-Platform</span>
         </div>
-        <h1 class="brand-title">数据治理平台</h1>
-        <p class="brand-slogan">洞察数据 · 驱动决策</p>
-        <p class="brand-position">AI+DATA 数据平台</p>
+        <h1 class="brand-title">{{ t('login.platform') }}</h1>
+        <p class="brand-slogan">{{ t('login.slogan') }}</p>
+        <p class="brand-position">{{ t('login.positioning') }}</p>
       </div>
     </div>
 
     <!-- 右侧登录表单 -->
     <div class="form-panel">
+      <div class="form-locale">
+        <button type="button" :aria-label="t('shell.language')" @click="toggleLocale">{{ localeLabel }}</button>
+      </div>
       <div class="form-card">
         <div class="form-header">
-          <h2>欢迎登录</h2>
-          <p>请输入您的账号信息</p>
+          <h2>{{ t('login.welcome') }}</h2>
+          <p>{{ t('login.subtitle') }}</p>
         </div>
 
         <el-form ref="formRef" :model="form" :rules="rules" size="large" @keyup.enter="handleLogin">
           <el-form-item prop="username">
-            <el-input v-model="form.username" placeholder="请输入账号" :prefix-icon="User" clearable />
+            <el-input v-model="form.username" :placeholder="t('login.username')" :prefix-icon="User" clearable />
           </el-form-item>
           <el-form-item prop="password">
             <el-input
               v-model="form.password"
               type="password"
-              placeholder="请输入密码"
+              :placeholder="t('login.password')"
               :prefix-icon="Lock"
               show-password
             />
           </el-form-item>
           <el-form-item prop="captchaCode">
             <div class="captcha-row">
-              <el-input v-model="form.captchaCode" placeholder="验证码" :prefix-icon="Key" clearable />
+              <el-input v-model="form.captchaCode" :placeholder="t('login.captcha')" :prefix-icon="Key" clearable />
               <img
                 v-if="captchaImg"
                 class="captcha-img"
                 :src="captchaImg"
-                alt="验证码"
-                title="点击刷新"
+                :alt="t('login.captcha')"
+                :title="t('login.refreshCaptcha')"
                 @click="loadCaptcha"
               />
             </div>
           </el-form-item>
 
           <div class="form-options">
-            <el-checkbox v-model="remember">记住我</el-checkbox>
-            <span class="forgot-link" @click.prevent="handleForgot">忘记密码</span>
+            <el-checkbox v-model="remember">{{ t('login.remember') }}</el-checkbox>
+            <span class="forgot-link" @click.prevent="handleForgot">{{ t('login.forgot') }}</span>
           </div>
 
           <el-form-item>
@@ -92,7 +95,7 @@
               class="login-btn"
               :loading="loading"
               @click="handleLogin"
-            >登 录</el-button>
+            >{{ t('login.submit') }}</el-button>
           </el-form-item>
         </el-form>
 
@@ -103,14 +106,23 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import { User, Lock, Key } from '@element-plus/icons-vue'
 import { getCaptcha } from '@/api/auth'
 import { useUserStore } from '@/stores/user'
 import type { LoginRequest } from '@/types'
+import { LOCALE_LABELS, getLocale, setLocale, type AppLocale } from '@/i18n'
+
+const { t } = useI18n()
+const localeLabel = computed(() => LOCALE_LABELS[getLocale()])
+
+function toggleLocale() {
+  setLocale(getLocale() === 'zh-CN' ? 'en-US' : ('zh-CN' as AppLocale))
+}
 
 const route = useRoute()
 const router = useRouter()
@@ -127,16 +139,17 @@ const form = reactive<LoginRequest>({
   captchaCode: '',
 })
 
-const rules: FormRules = {
+// 校验文案跟随语言切换，因此用 computed 而不是固定对象。
+const rules = computed<FormRules>(() => ({
   username: [
-    { required: true, message: '请输入账号', trigger: 'blur' },
-    { min: 2, max: 50, message: '账号长度为 2-50 个字符', trigger: 'blur' },
+    { required: true, message: t('login.username'), trigger: 'blur' },
+    { min: 2, max: 50, message: t('login.usernameLength'), trigger: 'blur' },
   ],
   password: [
-    { required: true, message: '请输入密码', trigger: 'blur' },
+    { required: true, message: t('login.password'), trigger: 'blur' },
   ],
-  captchaCode: [{ required: true, message: '请输入验证码', trigger: 'blur' }],
-}
+  captchaCode: [{ required: true, message: t('login.captchaRequired'), trigger: 'blur' }],
+}))
 
 async function loadCaptcha() {
   const data = await getCaptcha()
@@ -166,7 +179,7 @@ async function handleLogin() {
       localStorage.removeItem('dk_username')
       localStorage.removeItem('dk_remember_username')
     }
-    ElMessage.success('登录成功')
+    ElMessage.success(t('login.success'))
     router.push((route.query.redirect as string) || '/dashboard')
   } catch {
     // 验证码一次有效：校验失败即失效，失败后自动刷新并清空输入
@@ -178,7 +191,7 @@ async function handleLogin() {
 }
 
 function handleForgot() {
-  ElMessage.info('请联系系统管理员重置密码')
+  ElMessage.info(t('login.forgotHint'))
 }
 
 onMounted(() => {
@@ -260,11 +273,31 @@ onMounted(() => {
 
 /* ---------- 右侧表单区 ---------- */
 .form-panel {
+  position: relative;
   flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 24px;
+}
+/* 未登录也能切换语言：右上角轻量按钮 */
+.form-locale {
+  position: absolute;
+  top: 18px;
+  right: 24px;
+}
+.form-locale button {
+  padding: 5px 10px;
+  border: 1px solid var(--dk-border);
+  border-radius: var(--dk-radius-control);
+  background: var(--dk-surface);
+  color: var(--dk-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.form-locale button:hover {
+  color: var(--dk-primary);
+  border-color: var(--dk-primary);
 }
 .form-card {
   width: 100%;

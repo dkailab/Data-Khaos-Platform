@@ -1,7 +1,9 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
+import { watch } from 'vue'
 import { pinia } from '@/stores'
 import { useUserStore } from '@/stores/user'
+import { i18n, translate } from '@/i18n'
 
 const routes: RouteRecordRaw[] = [
   {
@@ -410,9 +412,19 @@ router.beforeEach((to, _from, next) => {
   next()
 })
 
+// 浏览器标题：路由标题以中文原文作 key，切换语言后重新计算一次。
+let currentTitle: string | undefined
+
+function applyDocumentTitle() {
+  const suffix = translate('shell.appTitle')
+  document.title = currentTitle ? `${translate(currentTitle)} - ${suffix}` : suffix
+}
+
+watch(i18n.global.locale, applyDocumentTitle)
+
 router.afterEach((to) => {
-  const title = to.meta?.title as string | undefined
-  document.title = title ? `${title} - Data-Khaos-Platform 数据治理平台` : 'Data-Khaos-Platform 数据治理平台'
+  currentTitle = to.meta?.title as string | undefined
+  applyDocumentTitle()
 })
 
 export default router
