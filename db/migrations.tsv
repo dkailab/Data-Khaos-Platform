@@ -75,6 +75,7 @@
 040|migrate-portrait.sql|schema|用户画像|-
 # ---- 存量补充（幂等，新装安全）----
 041|migrate-query-job.sql|schema|query_job 存量补齐（与 001 定义一致）
+042|migrate-paas-ads-materialization.sql|schema|订单 ADS 任务开启受管物化（对外契约前提）|-
 # ---- 存量升级（新装无需执行）----
 901|upgrade-workflow-dolphinscheduler.sql|upgrade|存量 MySQL 卷升级 DolphinScheduler 绑定
 # ---- 一次性修复 ----
@@ -88,3 +89,4 @@
 806|seed-dashboards.sql|demo|BI 看板
 807|seed-governance.sql|demo|治理与质量演示|-
 808|seed-realtime-ads.sql|demo|实时 ADS 演示
+809|seed-paas-consumers.sql|demo|PaaS 消费侧演示账号与资产授权
