@@ -66,6 +66,15 @@ bash scripts/paas-up.sh --with-visual  # 切回组合部署
 
 构建/备份/升级/回退命令与验收记录见 [docs/bi-release.md](../docs/bi-release.md)。
 
+BIChat（只读问数）同样采用覆盖文件复用同一实例：
+
+```bash
+bash scripts/chat-up.sh            # 建独立留痕库 data_khaos_chat + chat_app 并启动
+docker compose -f docker/docker-compose.yml --profile edge up -d edge   # 自定义前缀/域名入口
+```
+
+详见 [docs/bichat-traceable-qa.md](../docs/bichat-traceable-qa.md)。
+
 ## 常用操作
 
 ```bash

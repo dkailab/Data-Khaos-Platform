@@ -1,0 +1,20 @@
+# ============================================================
+# Data Khaos BIChat 版覆盖文件（必须与主 compose 一起使用）
+#
+#   docker compose -f docker/docker-compose.yml -f docker/docker-compose.chat.yml \
+#     --profile chat up -d chat
+#
+#   封装入口：bash scripts/chat-up.sh / scripts/chat-down.sh
+#
+# 设计要点：BIChat 复用主栈同一个 dk-chat 容器与应用名 data-khaos-chat，
+# 只把留痕数据源切到独立 schema（data_khaos_chat）与专用账号 chat_app，
+# 避免出现两个实例抢 Nacos 注册。问数登记仍在 PaaS 库，经网关读取。
+# ============================================================
+
+services:
+  chat:
+    environment:
+      MYSQL_DATABASE: ${CHAT_DB_NAME:-data_khaos_chat}
+      MYSQL_USERNAME: ${CHAT_DB_USER:-chat_app}
+      MYSQL_PASSWORD: ${CHAT_DB_PASSWORD:-chat_app_pwd_change_me}
+      CHAT_WEB_BASE_URL: ${CHAT_WEB_BASE_URL:-http://localhost:5173}

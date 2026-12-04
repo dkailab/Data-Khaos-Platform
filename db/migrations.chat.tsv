@@ -1,0 +1,8 @@
+# Data Khaos BIChat 迁移清单（独立留痕库 data_khaos_chat）
+#
+# 用法：
+#   DK_MIGRATIONS=db/migrations.chat.tsv DK_DB_NAME=data_khaos_chat \
+#     bash scripts/db-migrate.sh apply --phase chat
+#
+# 只列 BIChat 自有表；问数登记仍在 PaaS 库，经网关读取。
+048|migrate-chat-schema.sql|chat|BIChat 问数留痕表|-

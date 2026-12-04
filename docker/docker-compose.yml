@@ -137,6 +137,28 @@ services:
     container_name: dk-gateway
     ports:
       - "8099:8080"   # 主机 8099 -> 容器内 8080；让出 8080 供其他服务使用
+    environment:
+      <<: *app-env
+
+  # ---------- 边缘代理（自定义域名/前缀入口）----------
+  # 用法：--profile edge，或 scripts/paas-up.sh --with-edge
+  # 把对外前缀（默认 /ask）改写为内部 /api/chat 后转发主网关；可按域名分发
+  edge:
+    image: nginx:alpine
+    container_name: dk-edge
+    profiles: ["edge"]
+    ports:
+      - "${EDGE_PORT:-8097}:80"
+    volumes:
+      - ./edge/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    environment:
+      EDGE_CHAT_PREFIX: ${EDGE_CHAT_PREFIX:-ask}
+      EDGE_DOMAIN: ${EDGE_DOMAIN:-localhost}
+      GATEWAY_TARGET: ${GATEWAY_TARGET:-http://dk-gateway:8080}
+    depends_on:
+      - gateway
+    networks:
+      - dk-net
 
   # ---------- 认证中心 ----------
   auth:

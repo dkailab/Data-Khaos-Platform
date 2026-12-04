@@ -1449,3 +1449,68 @@ export interface WorkflowRecovery {
   createTime?: string
   updateTime?: string
 }
+
+/* ==================== 只读问数（BIChat） ==================== */
+
+/** 问数回答状态 */
+export type ChatAnswerStatus =
+  | 'OK'
+  | 'CLARIFY'
+  | 'NOT_REGISTERED'
+  | 'NO_DATA'
+  | 'NO_PERMISSION'
+  | 'UPSTREAM_ERROR'
+
+/** 已登记口径 */
+export interface RegisteredChatQuery {
+  id: string
+  metricCode: string
+  metricName: string
+  queryName: string
+  contractPath: string
+  dimensions?: string
+  defaultDimension?: string
+  unit?: string
+  status?: number
+  description?: string
+}
+
+/** 问数回答 */
+export interface ChatAnswer {
+  requestId: string
+  status: ChatAnswerStatus
+  message?: string
+  answerText?: string
+  amount?: number | string | null
+  unit?: string
+  bizDate?: string
+  metricCode?: string
+  metricName?: string
+  metricDefinition?: string
+  publicationId?: string
+  qualitySnapshotId?: string
+  publishedAt?: string
+  evidenceUrl?: string
+  complete: boolean
+  rows: { region: string; amount: number | string }[]
+}
+
+/** 问数留痕 */
+export interface ChatQaRecord {
+  id: string
+  requestId: string
+  userId?: string
+  question: string
+  status: string
+  metricCode?: string
+  bizDate?: string
+  amount?: number | string | null
+  publicationId?: string
+  qualitySnapshotId?: string
+  answerText?: string
+  contractPath?: string
+  upstreamCode?: number
+  costMs?: number
+  errorMessage?: string
+  createTime?: string
+}

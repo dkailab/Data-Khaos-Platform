@@ -56,6 +56,7 @@ spring:
         - id: data-khaos-chat
           uri: lb://data-khaos-chat
           predicates:
+            # 固定内部前缀；对外自定义域名/前缀由前置边缘代理（docker/edge）改写后转发到 /api/chat
             - Path=/api/chat/**
         - id: data-khaos-schedule
           uri: lb://data-khaos-schedule

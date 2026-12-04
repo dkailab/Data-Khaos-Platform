@@ -1,0 +1,26 @@
+# 边缘代理模板（nginx 官方镜像会用 envsubst 渲染 /etc/nginx/templates/*.template）
+# - EDGE_CHAT_PREFIX：对外问数前缀（默认 ask，暴露为 /ask/**）
+# - EDGE_DOMAIN：站点域名（默认 localhost；注册自定义域名时改为实际域名）
+# - GATEWAY_TARGET：内部主网关地址
+#
+# 说明：$host / $remote_addr 等 nginx 内置变量保持单 $，envsubst 只替换下方声明的环境变量。
+server {
+    listen 80;
+    server_name ${EDGE_DOMAIN};
+
+    location /${EDGE_CHAT_PREFIX}/ {
+        # 对外 /ask/queries -> 内部 /api/chat/queries
+        rewrite ^/${EDGE_CHAT_PREFIX}/(.*)$ /api/chat/$1 break;
+        proxy_pass ${GATEWAY_TARGET};
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header Accept $http_accept;
+    }
+
+    location = /healthz {
+        return 200 'ok';
+        add_header Content-Type text/plain;
+    }
+}

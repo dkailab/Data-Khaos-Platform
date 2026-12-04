@@ -259,6 +259,13 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/visual/adhoc/AdhocWorkbench.vue'),
         meta: { title: '即席分析' },
       },
+      // 只读问数（BIChat）
+      {
+        path: 'chat/qa',
+        name: 'ChatQa',
+        component: () => import('@/views/chat/ChatConsole.vue'),
+        meta: { title: '只读问数' },
+      },
       // 数据质量
       {
         path: 'dquality/rule',

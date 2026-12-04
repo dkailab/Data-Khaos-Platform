@@ -81,6 +81,9 @@
 044|migrate-bi-schema.sql|bi|BI 独立 schema 与项目关联列|-
 045|migrate-bi-project-id.sql|schema|看板/数据集项目关联列（双向同步需要）|-
 046|migrate-bichat-registry.sql|schema|问数登记与问数留痕表（订单成交额按地区）|-
+047|migrate-bichat-module.sql|schema|问数模块入口（svc_chat）|-
+# ---- BIChat 独立发行（仅 chat 阶段）----
+048|migrate-chat-schema.sql|chat|BIChat 问数留痕表|-
 # ---- 存量升级（新装无需执行）----
 901|upgrade-workflow-dolphinscheduler.sql|upgrade|存量 MySQL 卷升级 DolphinScheduler 绑定
 # ---- 一次性修复 ----

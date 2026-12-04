@@ -98,9 +98,74 @@ mvn -pl data-khaos-chat -am test                      # 14 个单测（解析器
 - 留痕表累计记录可查（脚本断言 total ≥ 8）。
 - 单元测试 14/14 通过。
 
-## 8. 已知边界与后续（BICHAT-02）
+## 8. 已知边界
 
-- Web 问数页面未提供：当前入口是 API 与回归脚本；组合部署的页面导航留给 BICHAT-02。
-- 登记表/留痕在主库 `data_khaos`；BIChat 独立部署时需要独立库与迁移清单。
 - 只支持单一指标与地区维度；新增指标需先在 `mart_chat_query` 登记并在 `HttpMetricProvider` 接入契约。
-- 请求 ID 与网关审计、配额的关系在 BICHAT-02 联合验收中补齐。
+- 请求 ID 目前写在问数留痕与日志里，尚未与网关审计流水打通。
+
+## 9. BICHAT-02 组合部署与联合验收
+
+### 9.1 问数页面
+
+模块配置 `svc_chat`（迁移 047）决定「数据服务 → 只读问数」入口，路径 `/chat/qa`，与既有服务页面共用工作区导航：
+
+- 页面：[ChatConsole.vue](../data-khaos-web/src/views/chat/ChatConsole.vue)，支持提问、快捷示例、状态标签、金额/口径/发布批次/质量快照、地区明细表、证据链接与「我的问数记录」。
+- 截图：[chat-console.png](../assets/bichat-02/chat-console.png)。
+
+### 9.2 BIChat 独立部署入口
+
+沿用 BI-03 的单实例原则：覆盖文件复用同一个 `dk-chat` 容器与应用名，只把留痕数据源切到独立 schema + 专用账号；不存在第二个实例抢注册。
+
+```bash
+bash scripts/chat-up.sh                 # 建 data_khaos_chat + chat_app -> 迁移 -> 启动 -> 冒烟
+bash scripts/chat-down.sh               # 停止（保留数据）
+bash scripts/chat-backup.sh             # 逻辑备份 + 行数快照
+bash scripts/chat-upgrade.sh --restart  # 备份 -> 迁移 -> 校验 -> 重启
+bash scripts/chat-rollback.sh --yes     # 恢复最近备份并比对行数
+bash scripts/chat-db-account.sh --check # 账号可见范围核对
+```
+
+- 覆盖文件：[docker-compose.chat.yml](../docker/docker-compose.chat.yml)；迁移清单 `db/migrations.chat.tsv`（048）。
+- 隔离粒度：schema `data_khaos_chat` + 账号 `chat_app`（仅该库读写，看不到 `data_khaos`）；问数登记仍在 PaaS 库，经网关读取。
+- 切回组合模式（留痕写主库）：`docker compose -f docker/docker-compose.yml --profile chat up -d chat`。
+
+### 9.3 权限撤回 / 恢复联合验收
+
+```bash
+scripts/verify-bichat-permission.sh   # 基线 OK -> 撤权 NO_PERMISSION -> 恢复 OK（trap 保证还原）
+```
+
+演练对象为项目组授权行 `pgm_002`（lisi ↔ pg_001），等待查询服务 30s 证据缓存失效（默认 35s）。
+
+### 9.4 自定义前缀与域名
+
+对外前缀/域名由前置边缘代理 `[dk-edge]`（nginx，`--profile edge`）改写：`/ask/**` → `/api/chat/**`，主网关内部前缀保持不变。
+
+```bash
+docker compose -f docker/docker-compose.yml --profile edge up -d edge
+EDGE_DOMAIN=chat.data-khaos.local EDGE_CHAT_PREFIX=ask \
+  docker compose -f docker/docker-compose.yml --profile edge up -d edge   # 注册自定义域名
+ADMIN_PASS=admin123 bash scripts/verify-bichat-addresses.sh               # 4 项地址验收
+```
+
+实测新地址 `http://chat.data-khaos.local:8097/ask/queries` 可用（`--resolve` 模拟 DNS），默认 `8099/api/chat` 不受影响。
+
+### 9.5 组合日志视图
+
+```bash
+scripts/capture-bichat-logs.sh         # 固定用例 + gateway/query/mart/chat 日志快照
+```
+
+最新快照见 [combined-logs.md](../assets/bichat-02/combined-logs.md)，可看到 `POST /api/chat/query -> GET /api/mart/chat/queries -> GET /api/data/v1/order-region-gmv` 的完整链路。
+
+### 9.6 验收记录（2026-12-04 本机）
+
+| 验收项 | 结果 |
+| --- | --- |
+| 固定问答回归 `verify-bichat.sh` | 19/19 PASS |
+| 权限撤回/恢复 `verify-bichat-permission.sh` | 2/2 PASS（NO_PERMISSION → 恢复 OK） |
+| 地址验收 `verify-bichat-addresses.sh` | 4/4 PASS（默认前缀 / 自定义前缀 / 自定义域名） |
+| 订单看板回归 `verify-order-dashboard.sh` | 14/14 PASS（同一栈并存无冲突） |
+| 单元测试 | 14/14 PASS |
+| BIChat 独立库 | `data_khaos_chat.chat_qa_record` 写入正常，`data_khaos` 不受影响 |
+| 备份/升级/回退 | backup PASS、upgrade PASS、rollback 行数比对通过 |
