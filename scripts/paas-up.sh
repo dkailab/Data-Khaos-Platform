@@ -144,6 +144,10 @@ fi
 echo
 info DONE "PaaS 已启动"
 echo "  服务：${RUNNING} 个运行中    到可服务：$((ELAPSED / 60))m$((ELAPSED % 60))s    冒烟：${SMOKE_RESULT}"
+IMAGE_AT=$(docker images --filter "reference=data-khaos-*" --format '{{.CreatedAt}}' 2>/dev/null | sort | tail -1 | cut -d' ' -f1,2)
+if [ -n "$IMAGE_AT" ]; then
+  echo "  镜像：最近构建 ${IMAGE_AT}（早于代码改动时去掉 --no-build 重跑）"
+fi
 echo "  网关：http://localhost:${GATEWAY_PORT}"
 echo "  账号：${ADMIN_USER:-admin} / ${ADMIN_PASS:-password}（演示数据另含 test / test）"
 echo "        存量环境改过密码时，用 ADMIN_USER/ADMIN_PASS 指定冒烟账号"
