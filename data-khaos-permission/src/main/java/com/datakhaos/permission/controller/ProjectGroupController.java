@@ -1,7 +1,9 @@
 package com.datakhaos.permission.controller;
 
+import com.datakhaos.common.exception.BusinessException;
 import com.datakhaos.common.model.PageResult;
 import com.datakhaos.common.model.R;
+import com.datakhaos.common.model.ResultCode;
 import com.datakhaos.permission.api.model.ProjectGroupDto;
 import com.datakhaos.permission.api.model.ProjectWorkspaceDto;
 import com.datakhaos.permission.api.model.ProjectWorkspaceResourceDto;
@@ -15,6 +17,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -34,19 +37,49 @@ public class ProjectGroupController {
     @GetMapping("/me")
     @Operation(summary = "查询登录用户可访问的项目空间")
     public R<List<ProjectWorkspaceDto>> myWorkspaces() {
-        return R.ok(projectGroupService.getUserProjectGroups(access.actorId()).stream()
+        String actor = access.actorId();
+        // 平台管理员不受项目成员关系限制：可见全部启用项目，能力位取全部启用角色并集
+        if (access.isPlatformAdmin(actor)) {
+            List<String> caps = projectGroupService.allCapabilities();
+            // 有成员关系时沿用其主组作为默认项目，避免超管的默认空间被项目排序改变
+            ProjectGroupDto membership = projectGroupService.getCurrentProjectGroup(actor);
+            String primaryId = membership == null ? null : membership.getId();
+            List<SgProjectGroup> groups = new ArrayList<>(projectGroupService.listAllGroups());
+            if (primaryId != null) {
+                groups.sort((a, b) -> Boolean.compare(!primaryId.equals(a.getId()), !primaryId.equals(b.getId())));
+            }
+            List<ProjectWorkspaceDto> result = new ArrayList<>();
+            for (int i = 0; i < groups.size(); i++) {
+                SgProjectGroup group = groups.get(i);
+                boolean primary = primaryId != null ? primaryId.equals(group.getId()) : i == 0;
+                result.add(ProjectWorkspaceDto.platformAdmin(group.getId(), group.getProjectName(),
+                        primary, caps));
+            }
+            return R.ok(result);
+        }
+        return R.ok(projectGroupService.getUserProjectGroups(actor).stream()
                 .map(ProjectWorkspaceDto::of).toList());
     }
 
     @GetMapping("/{id}/workspace")
     @Operation(summary = "查看当前成员在指定项目的角色与能力")
     public R<ProjectWorkspaceDto> workspace(@PathVariable String id) {
+        String actor = access.actorId();
+        if (access.isPlatformAdmin(actor)) {
+            SgProjectGroup group = projectGroupService.getGroup(id);
+            // 归档项目与 /me 的可见范围保持一致
+            if (group == null || !Integer.valueOf(1).equals(group.getStatus())) {
+                throw new BusinessException(ResultCode.NOT_FOUND, "项目不存在或不可访问");
+            }
+            return R.ok(ProjectWorkspaceDto.platformAdmin(group.getId(), group.getProjectName(),
+                    false, projectGroupService.allCapabilities()));
+        }
         return R.ok(ProjectWorkspaceDto.of(access.requireMembership(id)));
     }
 
     @GetMapping("/{id}/workspace/resources")
     public R<List<ProjectWorkspaceResourceDto>> workspaceResources(@PathVariable String id) {
-        access.requireMembership(id);
+        access.requireRead(id);
         return R.ok(projectGroupService.listWorkspaceResources(id));
     }
 

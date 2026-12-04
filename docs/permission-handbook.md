@@ -203,6 +203,20 @@
 2. 项目组角色能力位
 3. 个人表权限（最精确）
 
+### 8.1 平台管理员（SUPER_ADMIN）
+
+平台管理员不依赖项目成员关系，判定规则优先于上面的项目组角色：
+
+| 入口 | 行为 |
+|---|---|
+| `GET /api/permission/project-group/me` | 返回全部启用项目；有成员关系时沿用其主组作为默认项目，否则按项目排序取第一个 |
+| `GET /api/permission/project-group/{id}/workspace` | 不要求成员关系，`roleCode=SUPER_ADMIN`，`capabilities` 取全部启用角色能力位并集 |
+| `GET /api/permission/user/{id}` | `capabilityFlags` 同样取全量并集，并补足 `module:config`、`pipeline:*` 等平台级能力 |
+| 需要 `pg:manage` 的管理接口 | 直接放行（`ProjectGroupAccess.requireManagement`） |
+
+这样平台管理员在任意项目内都能开发、发布与调度任务流；普通用户仍严格按成员角色判定，
+例如「零售-高级开发者」只具备 `task:develop`，改调度或发布版本需要组长角色（`task:schedule`）。
+
 ---
 
 ## 9. 表结构规划

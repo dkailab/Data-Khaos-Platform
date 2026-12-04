@@ -44,6 +44,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -155,6 +156,30 @@ class ProjectWorkspaceTest {
         assertEquals(404, read(get(API + "/a/workspace/resources"), "bob").path("code").asInt());
         assertEquals(403, read(get(API + "/user/alice"), "bob").path("code").asInt());
         assertEquals(401, response(get(API + "/me").header("X-User-Id", "alice")).path("code").asInt());
+    }
+
+    @Test
+    void platformAdminSeesAllActiveProjectsWithCapabilityUnion() throws Exception {
+        // admin（id=1）没有任何项目成员关系，仍能进入全部启用项目
+        JsonNode workspaces = read(get(API + "/me"), "1");
+        assertEquals(0, workspaces.path("code").asInt(-1), workspaces::toString);
+        assertEquals(2, workspaces.path("data").size());
+        assertEquals("a", workspaces.at("/data/0/projectGroupId").asText());
+        assertTrue(workspaces.at("/data/0/primary").asBoolean());
+        assertEquals("SUPER_ADMIN", workspaces.at("/data/0/roleCode").asText());
+        List<String> caps = new ArrayList<>();
+        workspaces.at("/data/0/capabilities").forEach(node -> caps.add(node.asText()));
+        assertTrue(caps.contains("pg:manage"), caps::toString);
+        assertTrue(caps.contains("task:develop"), caps::toString);
+        // 只取启用角色的能力位并集：未配置的能力不会被凭空造出来
+        assertFalse(caps.contains("task:schedule"), caps::toString);
+
+        JsonNode workspace = read(get(API + "/a/workspace"), "1");
+        assertEquals(0, workspace.path("code").asInt(-1), workspace::toString);
+        assertEquals("SUPER_ADMIN", workspace.at("/data/roleCode").asText());
+        // 归档项目与不存在的项目一样不可访问
+        assertEquals(404, read(get(API + "/off/workspace"), "1").path("code").asInt());
+        assertEquals(404, read(get(API + "/nope/workspace"), "1").path("code").asInt());
     }
 
     @Test

@@ -89,21 +89,14 @@ public class PermissionService {
             }
         }
         dto.setPermissions(perms);
-        // 超级管理员天然具备模块展示配置能力（即使无项目组上下文）
-        if (superAdmin && !perms.contains(com.datakhaos.permission.api.service.PermissionConstants.CAP_MODULE_CONFIG)) {
-            perms.add(com.datakhaos.permission.api.service.PermissionConstants.CAP_MODULE_CONFIG);
-        }
-        if (superAdmin && !dto.getCapabilityFlags().contains(com.datakhaos.permission.api.service.PermissionConstants.CAP_MODULE_CONFIG)) {
-            dto.getCapabilityFlags().add(com.datakhaos.permission.api.service.PermissionConstants.CAP_MODULE_CONFIG);
-        }
-        // 超级管理员天然具备数据管道能力位
-        String[] pipelineCaps = {
-                com.datakhaos.permission.api.service.PermissionConstants.CAP_PIPELINE_MANAGE,
-                com.datakhaos.permission.api.service.PermissionConstants.CAP_PIPELINE_BROWSE,
-                com.datakhaos.permission.api.service.PermissionConstants.CAP_PIPELINE_RUN
-        };
+        // 超级管理员不受项目成员角色约束：能力位取全部启用角色并集，并补足平台级能力
         if (superAdmin) {
-            for (String cap : pipelineCaps) {
+            List<String> adminCaps = new java.util.ArrayList<>(projectGroupService.allCapabilities());
+            adminCaps.add(com.datakhaos.permission.api.service.PermissionConstants.CAP_MODULE_CONFIG);
+            adminCaps.add(com.datakhaos.permission.api.service.PermissionConstants.CAP_PIPELINE_MANAGE);
+            adminCaps.add(com.datakhaos.permission.api.service.PermissionConstants.CAP_PIPELINE_BROWSE);
+            adminCaps.add(com.datakhaos.permission.api.service.PermissionConstants.CAP_PIPELINE_RUN);
+            for (String cap : adminCaps) {
                 if (!perms.contains(cap)) {
                     perms.add(cap);
                 }

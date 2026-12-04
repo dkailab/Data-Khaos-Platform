@@ -390,6 +390,30 @@ public class ProjectGroupService {
                 .findFirst().map(ProjectGroupDto::getCapabilityFlags).orElseGet(List::of);
     }
 
+    /** 全部启用角色的能力位并集（平台管理员的工作区能力） */
+    public List<String> allCapabilities() {
+        Set<String> caps = new LinkedHashSet<>();
+        for (SgProjectRole role : roleMapper.selectList(new LambdaQueryWrapper<SgProjectRole>()
+                .eq(SgProjectRole::getStatus, 1))) {
+            caps.addAll(parseFlags(role.getCapabilityFlags()));
+        }
+        return List.copyOf(caps);
+    }
+
+    /** 缺失时返回 null，供平台管理员校验项目是否存在 */
+    public SgProjectGroup getGroup(String projectId) {
+        return StrUtil.isBlank(projectId) ? null : groupMapper.selectById(projectId);
+    }
+
+    /** 全部启用项目组（平台管理员可见范围） */
+    public List<SgProjectGroup> listAllGroups() {
+        return groupMapper.selectList(new LambdaQueryWrapper<SgProjectGroup>()
+                .eq(SgProjectGroup::getStatus, 1)
+                .orderByAsc(SgProjectGroup::getSortOrder)
+                // sort_order 允许为空，补 id 次序保证返回稳定
+                .orderByAsc(SgProjectGroup::getId));
+    }
+
     /** 解析能力位 JSON 数组字符串为去重、保序列表 */
     private List<String> parseFlags(String json) {
         Set<String> set = new LinkedHashSet<>();
