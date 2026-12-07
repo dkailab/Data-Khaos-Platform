@@ -62,7 +62,11 @@ public class HttpMetricProvider implements MetricProvider {
             throw translateStatus(e);
         } catch (RestClientException e) {
             log.warn("[chat] 契约调用失败: bizDate={}, error={}", bizDate, e.getMessage());
-            throw new MetricProviderException("UPSTREAM_ERROR", "问数上游暂不可用，请稍后重试");
+            throw new MetricProviderException("UPSTREAM_ERROR", "PaaS 查询暂不可用，请稍后重试");
+        } catch (Exception e) {
+            // 网关负载均衡等待、连接中断等可能抛出非 RestClientException，统一映射为明确失败
+            log.warn("[chat] 契约调用异常: bizDate={}, error={}", bizDate, e.getClass().getSimpleName(), e.getMessage());
+            throw new MetricProviderException("UPSTREAM_ERROR", "PaaS 查询暂不可用，请稍后重试");
         }
         if (body == null) {
             throw new MetricProviderException("UPSTREAM_ERROR", "问数上游返回为空");

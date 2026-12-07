@@ -46,8 +46,20 @@ scripts/paas-restore.sh                # 恢复到 data_khaos_restore，逐项�
 3. 影响面：PaaS 契约与 BI 看板同样不可用；问数登记（mart）不受影响。
 4. 恢复：重启 `dk-query`，Nacos 注册生效后问数回到 OK，**从停服到恢复约 17–32s**（脚本实测区间）。
 
-## 5. 已知边界
+## 5. 告警闭环（站内通知）
+
+真实故障注入后自动产出可定位的站内告警，恢复后补发恢复通知：
+
+```bash
+scripts/verify-ops-alerts.sh   # 6 项；停 dk-query -> UPSTREAM_ERROR -> 告警 -> 恢复 -> 收件箱核对
+```
+
+告警内容包含：项目（pg_001）、影响分区（bizDate）、指标（region_gmv）、PaaS 版本、基线 `requestId` 与发布批次、故障服务与契约路径、恢复命令（`docker compose ... up -d query`）。实测 **6/6 PASS**：告警与恢复通知均可在 `/api/notify/inbox` 查到，推送记录 `status=1` 可审计。
+
+同时修正了契约调用的异常映射：网关负载均衡等待、连接中断等非 `RestClientException` 也会被折叠为 `UPSTREAM_ERROR`，页面/接口不再返回笼统的「系统繁忙」。
+
+## 6. 已知边界
 
 - 未做真实 DolphinScheduler/Flink 集群容量测试；并发基线来自本机容器规格。
-- 告警目前靠脚本断言与人工判读，尚未把阈值接入通知服务（`notification` 模块已有表结构）。
+- 告警目前由演练脚本在探测到故障/恢复时发送，尚未做常驻阈值采集器；通知渠道（站内信）与模板已验证可用。
 - 增量备份（binlog）与跨机容灾未纳入本次演练。

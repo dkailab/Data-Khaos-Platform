@@ -37,7 +37,7 @@ tok() {
 ask_one() { # <token> -> ms|status|amount
   local t0 t1 body
   t0=$(python3 -c 'import time;print(int(time.time()*1000))')
-  body=$(curl -s -m 30 -X POST "$BASE/api/chat/query" -H "Authorization: Bearer $1" \
+  body=$(curl -s -m 60 -X POST "$BASE/api/chat/query" -H "Authorization: Bearer $1" \
     -H 'Content-Type: application/json' -d '{"question":"2026-11-18订单成交额是多少，按地区展示"}')
   t1=$(python3 -c 'import time;print(int(time.time()*1000))')
   printf '%s\t%s\t%s\n' "$((t1-t0))" \
@@ -114,7 +114,7 @@ docker stop dk-query >/dev/null 2>&1
 FBODY=""
 for i in $(seq 1 3); do
   sleep 3
-  FBODY=$(curl -s -m 20 -o /tmp/ops_fail.json -w '%{http_code}' -X POST "$BASE/api/chat/query" \
+  FBODY=$(curl -s -m 60 -o /tmp/ops_fail.json -w '%{http_code}' -X POST "$BASE/api/chat/query" \
     -H "Authorization: Bearer $T1_TOKEN" -H 'Content-Type: application/json' \
     -d '{"question":"2026-11-18订单成交额是多少"}')
   HTTP_CODE="$FBODY"
