@@ -34,6 +34,9 @@ mybatis-plus:
 
 data-khaos:
   version: 1.0.0
+  # 业务告警阈值引擎：默认开启，可用 BIZ_ALARM_ENABLED=false 关闭
+  alarm:
+    enabled: ${BIZ_ALARM_ENABLED:-true}
   monitor:
     enabled: ${PLATFORM_MONITOR_ENABLED:true}
     jwt-secret: ${JWT_SECRET:data-khaos-jwt-secret-key-2026-hs256-0123456789}

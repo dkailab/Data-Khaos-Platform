@@ -73,7 +73,11 @@ public class HttpMetricProvider implements MetricProvider {
         }
         if (body.getCode() != ResultCode.SUCCESS.getCode()) {
             String status = MetricProviderException.mapBusinessFailure(body.getCode(), body.getMsg());
-            throw new MetricProviderException(status, body.getMsg(), body.getCode(), null);
+            // 网关自身故障（SYSTEM_ERROR）返回笼统文案，这里折叠为明确的用户可读失败
+            String message = body.getCode() == ResultCode.SYSTEM_ERROR.getCode()
+                    ? "PaaS 查询暂不可用，请稍后重试"
+                    : body.getMsg();
+            throw new MetricProviderException(status, message, body.getCode(), null);
         }
         return toResult(body.getData());
     }

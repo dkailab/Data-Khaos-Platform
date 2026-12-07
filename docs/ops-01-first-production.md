@@ -58,8 +58,26 @@ scripts/verify-ops-alerts.sh   # 6 项；停 dk-query -> UPSTREAM_ERROR -> 告�
 
 同时修正了契约调用的异常映射：网关负载均衡等待、连接中断等非 `RestClientException` 也会被折叠为 `UPSTREAM_ERROR`，页面/接口不再返回笼统的「系统繁忙」。
 
-## 6. 已知边界
+## 6. 常驻业务告警（阈值引擎）
+
+在通知模块内新增业务告警引擎（迁移 050）：规则表 `biz_alarm_rule`、事件表 `biz_alarm_event`，每 60s 评估一次，也支持手工触发。
+
+| 规则 | 指标来源 | 阈值 |
+| --- | --- | --- |
+| ORDER_QUERY_P95 | `query_history.cost_ms` 近 10 分钟 p95 | 1500ms |
+| ORDER_QUERY_ERROR | `query_history.status=0` 次数近 5 分钟 | 3 次 |
+| ADS_REGION_FRESHNESS | 最新已发布分区滞后 | 48h |
+
+```bash
+scripts/verify-biz-alarms.sh   # 6 项：规则 -> 注入失败查询 -> 评估开单 -> 站内通知 -> 确认 -> 窗口滚过自动恢复
+```
+
+实测 **6/6 PASS**：故障触发（opened=2）、OPEN 事件存在、站内通知送达、确认生效、指标回落后自动补发恢复通知。接口：`/api/alarm/rules`、`/api/alarm/events`、`/api/alarm/evaluate`、`/api/alarm/events/{id}/ack`。
+
+边界：上游服务整体宕机不会写 `query_history`，这类故障由既有 `PlatformMonitorService`（服务健康）与脚本化告警（`verify-ops-alerts.sh`）覆盖；本引擎聚焦「服务在线但查询失败/变慢/数据过期」。
+
+## 7. 已知边界
 
 - 未做真实 DolphinScheduler/Flink 集群容量测试；并发基线来自本机容器规格。
-- 告警目前由演练脚本在探测到故障/恢复时发送，尚未做常驻阈值采集器；通知渠道（站内信）与模板已验证可用。
+- 常驻阈值已覆盖延迟/失败次数/新鲜度三类；上游整体宕机仍靠服务健康监控与脚本化告警，尚未合并为统一告警中心。
 - 增量备份（binlog）与跨机容灾未纳入本次演练。

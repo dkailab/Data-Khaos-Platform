@@ -222,6 +222,7 @@ bash scripts/test-fast.sh data-khaos-query,data-khaos-visual
 
   2026-12-01 实时运维页增加项目运行概览，汇总活动运行、提交与待核查、近 24 小时失败、Kafka 积压和水位线滞后。未恢复告警关联站内通知投递状态及对应运行诊断。隔离订单样例的 3 个作业占用 4 个 slot 中的 3 个，16 批共 16,000 条增量在末批提交后 6.59 秒完成对账。TaskManager 停机期间写入的额外 1,000 条记录，在发起重启后 77.26 秒完成检查点恢复及对账。生产配额待按实际集群复测。 [指标口径与实测](deployment.md#项目实时作业运维)
 
+  2026-12-07 OPS-01 首轮演练：整库备份 2–3s / 恢复 3–4s 且 9 项断言通过；两账号 20 路并发 p95≈470ms；停 `dk-query` 后问数返回 `UPSTREAM_ERROR`、恢复约 17–32s；新增常驻阈值引擎（延迟/失败率/新鲜度）与告警闭环脚本，6/6 PASS。[记录](ops-01-first-production.md)
 - **引擎生态与部署拆分**。有确定接入场景后再安排独立 Hive Metastore、Spark、Trino 或 Ranger 的兼容性验证。BI 独立部署在查询权限和消费契约验收后推进。见 [架构与边界](architecture.md#paas-与-bi-演进)。
 
 ## 大厂对标

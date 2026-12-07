@@ -10,7 +10,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
  */
 @SpringBootApplication
 @EnableScheduling
-@MapperScan("com.datakhaos.notification.mapper")
+@MapperScan("com.datakhaos.notification")
 public class NotificationApplication {
 
     public static void main(String[] args) {

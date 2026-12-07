@@ -54,7 +54,7 @@ else
 fi
 
 info APP "启动 BIChat"
-compose up -d chat || die "启动失败"
+compose up -d --force-recreate chat || die "启动失败"
 started=0
 for i in $(seq 1 "${DK_TIMEOUT:-180}"); do
   if (exec 3<>"/dev/tcp/127.0.0.1/${CHAT_PORT:-8090}") 2>/dev/null; then
