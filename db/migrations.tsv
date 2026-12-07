@@ -84,6 +84,7 @@
 047|migrate-bichat-module.sql|schema|问数模块入口（svc_chat）|-
 # ---- BIChat 独立发行（仅 chat 阶段）----
 048|migrate-chat-schema.sql|chat|BIChat 问数留痕表|-
+049|migrate-chat-paas-version.sql|schema|问数留痕补充 PaaS 版本|-
 # ---- 存量升级（新装无需执行）----
 901|upgrade-workflow-dolphinscheduler.sql|upgrade|存量 MySQL 卷升级 DolphinScheduler 绑定
 # ---- 一次性修复 ----

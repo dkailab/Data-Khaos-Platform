@@ -378,6 +378,7 @@ export default {
     bizDate: 'Business date',
     metric: 'Metric',
     publishedAt: 'Published at',
+    paasVersion: 'PaaS version',
     publicationId: 'Publication',
     qualitySnapshotId: 'Quality snapshot',
     evidenceLink: 'Open release evidence dashboard',

@@ -43,6 +43,7 @@
 | `data-khaos.chat.web-base-url` | `CHAT_WEB_BASE_URL` | `http://localhost:5173` |
 | `data-khaos.chat.connect-timeout` | — | `2000` ms |
 | `data-khaos.chat.read-timeout` | — | `8000` ms |
+| `data-khaos.chat.paas-version` | `PAAS_VERSION` | `1.0.0` |
 
 ## 4. 回答结构与失败响应
 
@@ -56,6 +57,7 @@
   "bizDate": "2026-11-18",
   "metricCode": "region_gmv",
   "metricName": "订单成交额",
+  "paasVersion": "1.0.0",
   "publicationId": "2128680435994710017",
   "qualitySnapshotId": "2128680435698798593",
   "publishedAt": "...",
@@ -78,7 +80,7 @@
 
 ## 5. 可追溯与留痕
 
-- 每次问数生成 `requestId`（UUID），写入 `chat_qa_record`：用户、原始问题、状态、指标、业务日、金额、`publicationId`、`qualitySnapshotId`、实际契约路径、上游码、耗时、错误信息。
+- 每次问数生成 `requestId`（UUID），写入 `chat_qa_record`：用户、原始问题、状态、指标、业务日、金额、**PaaS 版本**（迁移 049）、`publicationId`、`qualitySnapshotId`、实际契约路径、上游码、耗时、错误信息。回答与证据链接都带 `bizDate`，可一步跳到对应日期的 BI 看板。
 - 查询接口：`GET /api/chat/records?current=&size=`（当前用户）；`GET /api/chat/queries` 列出可用口径。
 - 日志只记录指标编码、业务日、状态、契约路径与耗时，不打印问题原文或令牌。
 
@@ -158,6 +160,18 @@ scripts/capture-bichat-logs.sh         # 固定用例 + gateway/query/mart/chat 
 
 最新快照见 [combined-logs.md](../assets/bichat-02/combined-logs.md)，可看到 `POST /api/chat/query -> GET /api/mart/chat/queries -> GET /api/data/v1/order-region-gmv` 的完整链路。
 
+### 9.7 组合部署联合验收
+
+```bash
+scripts/verify-bichat-combos.sh    # 12 项；会短暂停止/恢复 BIChat 与 visual，结束后还原原模式
+```
+
+覆盖 BICHAT-02 的切换要求：
+
+- **组合 A（PaaS + BI + BIChat）** 与 **组合 B（PaaS + BIChat，暂停 BI）**：同一业务日的 BIChat 金额与发布批次，逐项等于 PaaS 契约（`order-region-gmv`）。
+- **身份切换**：受限账号重问得到 `NO_PERMISSION`，与当前身份的 PaaS 权限一致（撤权/恢复细节见 9.3）。
+- **停止 BIChat**：问数明确失败；PaaS 已发布分区读取与 BI 看板不受影响；恢复后问数回到 OK。
+
 ### 9.6 验收记录（2026-12-04 本机）
 
 | 验收项 | 结果 |
@@ -166,6 +180,7 @@ scripts/capture-bichat-logs.sh         # 固定用例 + gateway/query/mart/chat 
 | 权限撤回/恢复 `verify-bichat-permission.sh` | 2/2 PASS（NO_PERMISSION → 恢复 OK） |
 | 地址验收 `verify-bichat-addresses.sh` | 4/4 PASS（默认前缀 / 自定义前缀 / 自定义域名） |
 | 订单看板回归 `verify-order-dashboard.sh` | 14/14 PASS（同一栈并存无冲突） |
+| 组合部署联合验收 `verify-bichat-combos.sh` | 12/12 PASS（两种组合 + 身份切换 + 停服切换） |
 | 单元测试 | 14/14 PASS |
 | BIChat 独立库 | `data_khaos_chat.chat_qa_record` 写入正常，`data_khaos` 不受影响 |
 | 备份/升级/回退 | backup PASS、upgrade PASS、rollback 行数比对通过 |

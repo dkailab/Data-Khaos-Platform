@@ -6,3 +6,4 @@
 #
 # 只列 BIChat 自有表；问数登记仍在 PaaS 库，经网关读取。
 048|migrate-chat-schema.sql|chat|BIChat 问数留痕表|-
+049|migrate-chat-paas-version.sql|schema|问数留痕补充 PaaS 版本|-

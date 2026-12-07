@@ -39,17 +39,20 @@ public class ChatService {
     private final ChatQaRecordMapper recordMapper;
     private final String webBaseUrl;
     private final String regionDashboardId;
+    private final String paasVersion;
 
     public ChatService(ChatQueryRegistry registry,
                        MetricProvider provider,
                        ChatQaRecordMapper recordMapper,
                        @Value("${data-khaos.chat.web-base-url:http://localhost:5173}") String webBaseUrl,
-                       @Value("${data-khaos.chat.region-dashboard-id:dash_pr2_region_gmv}") String regionDashboardId) {
+                       @Value("${data-khaos.chat.region-dashboard-id:dash_pr2_region_gmv}") String regionDashboardId,
+                       @Value("${data-khaos.chat.paas-version:1.0.0}") String paasVersion) {
         this.registry = registry;
         this.provider = provider;
         this.recordMapper = recordMapper;
         this.webBaseUrl = webBaseUrl;
         this.regionDashboardId = regionDashboardId;
+        this.paasVersion = paasVersion;
     }
 
     public ChatAnswer ask(ChatQueryRequest request, String userId, String authorization) {
@@ -98,7 +101,7 @@ public class ChatService {
         ChatAnswer answer = new ChatAnswer(
                 requestId, STATUS_OK, "已按已发布口径回答",
                 answerText, result.amount(), query.unit(), bizDate,
-                query.metricCode(), query.metricName(), metricDefinition(query),
+                query.metricCode(), query.metricName(), metricDefinition(query), paasVersion,
                 result.publicationId(), result.qualitySnapshotId(), result.publishedAt(),
                 evidenceUrl, !result.truncated(),
                 result.rows().stream()
@@ -120,7 +123,7 @@ public class ChatService {
             default -> "未识别到支持的指标，请换个问法。";
         };
         ChatAnswer answer = new ChatAnswer(requestId, "CLARIFY", message, null, null, null, null,
-                parsed.metricCode(), null, null, null, null, null, null, true, List.of());
+                parsed.metricCode(), null, null, paasVersion, null, null, null, null, true, List.of());
         if (persist) {
             saveRecord(answer, userId, parsed, null, 0, null, message);
         }
@@ -136,7 +139,7 @@ public class ChatService {
         ChatAnswer answer = new ChatAnswer(requestId, status, message, null, null, null,
                 parsed.bizDate() == null ? null : parsed.bizDate().format(BIZ_DATE),
                 parsed.metricCode(), query == null ? null : query.metricName(),
-                query == null ? null : metricDefinition(query),
+                query == null ? null : metricDefinition(query), paasVersion,
                 null, null, null, null, false, List.of());
         if (persist) {
             saveRecord(answer, userId, parsed, query, costMs, upstreamCode, message);
@@ -154,6 +157,7 @@ public class ChatService {
         record.setMetricCode(parsed.metricCode());
         record.setBizDate(answer.bizDate());
         record.setAmount(answer.amount());
+        record.setPaasVersion(answer.paasVersion());
         record.setPublicationId(answer.publicationId());
         record.setQualitySnapshotId(answer.qualitySnapshotId());
         record.setAnswerText(answer.answerText());

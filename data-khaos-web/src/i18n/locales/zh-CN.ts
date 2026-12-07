@@ -209,6 +209,7 @@ export default {
     bizDate: '业务日',
     metric: '指标',
     publishedAt: '发布时间',
+    paasVersion: 'PaaS 版本',
     publicationId: '发布批次',
     qualitySnapshotId: '质量快照',
     evidenceLink: '打开发布证据看板',

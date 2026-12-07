@@ -1487,6 +1487,7 @@ export interface ChatAnswer {
   metricCode?: string
   metricName?: string
   metricDefinition?: string
+  paasVersion?: string
   publicationId?: string
   qualitySnapshotId?: string
   publishedAt?: string

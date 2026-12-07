@@ -42,6 +42,8 @@ data-khaos:
     # 发布证据链接（BI 看板 + bizDate）
     web-base-url: ${CHAT_WEB_BASE_URL:http://localhost:5173}
     region-dashboard-id: dash_pr2_region_gmv
+    # PaaS 版本：随 requestId 写入留痕，便于按版本回溯证据链
+    paas-version: ${PAAS_VERSION:1.0.0}
 
 knife4j:
   enable: true

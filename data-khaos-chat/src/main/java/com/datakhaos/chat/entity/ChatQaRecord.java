@@ -36,6 +36,9 @@ public class ChatQaRecord extends BaseEntity {
     /** 汇总金额（原始数值，不格式化） */
     private BigDecimal amount;
 
+    /** PaaS 版本（与 requestId、业务日、发布证据构成可追溯链） */
+    private String paasVersion;
+
     /** 命中发布批次 */
     private String publicationId;
 

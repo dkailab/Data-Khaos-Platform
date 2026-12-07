@@ -26,7 +26,7 @@ class ChatServiceTest {
                 return QUERY;
             }
         };
-        return new ChatService(registry, provider, null, "", "dash_pr2_region_gmv");
+        return new ChatService(registry, provider, null, "", "dash_pr2_region_gmv", "1.0.0");
     }
 
     @Test

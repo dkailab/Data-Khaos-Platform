@@ -138,6 +138,7 @@ onMounted(async () => {
               <el-descriptions-item :label="t('chat.bizDate')">{{ answer.bizDate || '-' }}</el-descriptions-item>
               <el-descriptions-item :label="t('chat.metric')">{{ answer.metricName || answer.metricCode || '-' }}</el-descriptions-item>
               <el-descriptions-item :label="t('chat.publishedAt')">{{ answer.publishedAt || '-' }}</el-descriptions-item>
+              <el-descriptions-item :label="t('chat.paasVersion')">{{ answer.paasVersion || '-' }}</el-descriptions-item>
               <el-descriptions-item :label="t('chat.publicationId')">
                 <span class="mono">{{ answer.publicationId || '-' }}</span>
               </el-descriptions-item>
