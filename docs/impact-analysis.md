@@ -36,7 +36,13 @@ curl -H "Authorization: Bearer $TOKEN" \
 scripts/verify-impact-analysis.sh   # 6 项：ADS 全链路引用、上游下游表、跨项目隔离
 ```
 
-实测 **6/6 PASS**。
+实测 **8/8 PASS**（含实时血缘关联与跨项目隔离）。
+
+## 4. 实时血缘关联（GOV-01）
+
+`realtimeJobs` 分块依赖 RT-02 的运行关联：从 `flink_table_lineage`（Flink 资产版本解析出表级上下游）按 `target_asset_id/source_asset_id` 回查，并左连 `flink_deployment` 带出运行状态与 `engine_job_id`。故障处置时可以看到“哪些实时作业在读/写这张表、最近一次运行什么状态”。
+
+`scripts/verify-impact-analysis.sh` 第 5 段会自动创建/复用示例实时资产（`pg_001/gov01_rt_orders`）、触发血缘解析，并断言影响分析返回该作业（当前共 8 项检查）。
 
 ## 4. 边界
 

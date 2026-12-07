@@ -8,6 +8,8 @@ import com.datakhaos.common.model.PageResult;
 import com.datakhaos.common.model.ResultCode;
 import com.datakhaos.common.security.MetadataHolder;
 import com.datakhaos.common.security.SqlAuditUtil;
+import com.datakhaos.permission.api.model.ProjectGroupDto;
+import com.datakhaos.permission.api.service.PermissionApiClient;
 import com.datakhaos.datasource.api.model.QueryResult;
 import com.datakhaos.query.dto.QueryJobRequest;
 import com.datakhaos.query.dto.QueryJobView;
@@ -42,10 +44,18 @@ import static com.datakhaos.query.entity.QueryJobStatus.*;
 public class QueryJobService {
     private final QueryJobMapper mapper;
     private final ObjectMapper json;
+    private final PermissionApiClient permissions;
 
     public QueryJobView submit(QueryJobRequest request) {
         String owner = requireOwner();
         String requestId = normalizeRequestId(request.getRequestId());
+        String projectId = StrUtil.trimToNull(request.getProjectId());
+        if (projectId != null && projectId.length() > 32) {
+            throw new BusinessException(ResultCode.VALIDATE_FAILED, "项目 ID 无效");
+        }
+        if (projectId != null) {
+            requireProjectMember(owner, projectId);
+        }
         String datasource = StrUtil.trim(request.getDatasourceId());
         String database = StrUtil.trimToNull(request.getDatabaseName());
         if (StrUtil.isBlank(datasource) || datasource.length() > 32
@@ -59,6 +69,7 @@ public class QueryJobService {
         }
         QueryJob job = new QueryJob();
         job.setUserId(owner);
+        job.setProjectId(projectId);
         job.setRequestId(requestId);
         job.setDatasourceId(datasource);
         job.setDatabaseName(database);
@@ -77,12 +88,18 @@ public class QueryJobService {
         return view(job);
     }
 
-    public PageResult<QueryJobView> page(long current, long size, QueryJobStatus status, LocalDate submittedOn) {
+    public PageResult<QueryJobView> page(long current, long size, QueryJobStatus status, LocalDate submittedOn,
+                                         String projectId) {
         String owner = requireOwner();
         if (current < 1 || size < 1 || size > 100) {
             throw new BusinessException(ResultCode.VALIDATE_FAILED, "页码需大于 0，每页限制为 1 至 100 条");
         }
+        String projectFilter = StrUtil.trimToNull(projectId);
+        if (projectFilter != null) {
+            requireProjectMember(owner, projectFilter);
+        }
         var filters = Wrappers.<QueryJob>lambdaQuery().eq(QueryJob::getUserId, owner)
+                .eq(projectFilter != null, QueryJob::getProjectId, projectFilter)
                 .eq(status != null, QueryJob::getStatus, status);
         if (submittedOn != null) {
             filters.ge(QueryJob::getCreateTime, submittedOn.atStartOfDay())
@@ -197,6 +214,20 @@ public class QueryJobService {
             // 使用统一的查询任务 SQL 校验错误。
         }
         throw new BusinessException(ResultCode.VALIDATE_FAILED, "查询任务只接受可解析的单条普通 SELECT");
+    }
+
+    /** 任务归属校验：当前用户必须是该项目组成员，否则按不存在处理。 */
+    private void requireProjectMember(String userId, String projectId) {
+        List<ProjectGroupDto> groups;
+        try {
+            groups = permissions.getUserPermission(userId).getProjectGroups();
+        } catch (RuntimeException e) {
+            throw new BusinessException(ResultCode.SYSTEM_ERROR, "权限服务暂不可用，无法校验项目组");
+        }
+        boolean member = groups != null && groups.stream().anyMatch(g -> projectId.equals(g.getId()));
+        if (!member) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "查询任务不存在");
+        }
     }
 
     private static String requireOwner() {

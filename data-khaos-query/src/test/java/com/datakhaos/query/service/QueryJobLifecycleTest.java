@@ -10,7 +10,9 @@ import com.datakhaos.common.security.MetadataContextFilter;
 import com.datakhaos.common.security.MetadataHolder;
 import com.datakhaos.datasource.api.model.ColumnInfo;
 import com.datakhaos.datasource.api.model.QueryResult;
+import com.datakhaos.permission.api.model.ProjectGroupDto;
 import com.datakhaos.permission.api.model.UserPermissionDto;
+import com.datakhaos.permission.api.service.PermissionApiClient;
 import com.datakhaos.query.config.QueryProperties;
 import com.datakhaos.query.controller.QueryJobController;
 import com.datakhaos.query.entity.QueryJob;
@@ -78,6 +80,7 @@ class QueryJobLifecycleTest {
             String migration = Files.readString(Path.of("..", "db", "migrate-query-jobs.sql"))
                     .replace("USE data_khaos;", "");
             statement.execute(migration);
+            statement.execute("ALTER TABLE query_job ADD COLUMN project_id VARCHAR(32)");
             statement.execute("""
                     CREATE TABLE query_history (
                       id VARCHAR(32) PRIMARY KEY, user_id VARCHAR(32), datasource_id VARCHAR(32),
@@ -98,21 +101,27 @@ class QueryJobLifecycleTest {
         executor.setCorePoolSize(2);
         executor.setMaxPoolSize(2);
         executor.initialize();
-        worker = new QueryJobWorker(mapper, queries, json, executor, new RestTemplate() {
+        var rest = new RestTemplate() {
             @Override
             @SuppressWarnings("unchecked")
             public <T> ResponseEntity<T> exchange(String url, HttpMethod method, HttpEntity<?> request,
                                                   ParameterizedTypeReference<T> type, Object... vars) {
                 if (url.contains("/api/permission/user/")) {
-                    return (ResponseEntity<T>) ResponseEntity.ok(R.ok(new UserPermissionDto()));
+                    var dto = new UserPermissionDto();
+                    var group = new ProjectGroupDto();
+                    group.setId("pg_1");
+                    dto.setProjectGroups(List.of(group));
+                    return (ResponseEntity<T>) ResponseEntity.ok(R.ok(dto));
                 }
                 assertTrue(url.contains("/api/ds/"));
                 assertEquals(USER, MetadataHolder.getUserId());
                 executions.incrementAndGet();
                 return (ResponseEntity<T>) ResponseEntity.ok(executeSql.get());
             }
-        });
-        mvc = MockMvcBuilders.standaloneSetup(new QueryJobController(new QueryJobService(mapper, json)))
+        };
+        var permissions = new PermissionApiClient(rest);
+        worker = new QueryJobWorker(mapper, queries, json, executor, rest);
+        mvc = MockMvcBuilders.standaloneSetup(new QueryJobController(new QueryJobService(mapper, json, permissions)))
                 .addFilters(new MetadataContextFilter())
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
@@ -253,6 +262,37 @@ class QueryJobLifecycleTest {
         assertEquals(1, request(filtered.param("status", "FAILED")).at("/data/total").asInt());
         assertEquals(1, request(get(JOBS).param("submittedOn", yesterday.toString()).header(HEADER_USER_ID, "bob"))
                 .at("/data/total").asInt());
+    }
+
+    @Test
+    void bindsQueryJobToProjectAndFiltersByMembership() throws Exception {
+        String sql = "SELECT id FROM orders";
+        var body = json.writeValueAsString(Map.of(
+                "requestId", UUID.randomUUID().toString(),
+                "datasourceId", "ds_1",
+                "sql", sql,
+                "projectId", "pg_1"));
+        JsonNode created = json.readTree(mvc.perform(post("/api/query/jobs")
+                        .header(HEADER_USER_ID, USER).contentType("application/json").content(body))
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(0, created.get("code").asInt());
+        assertEquals("pg_1", created.get("data").get("projectId").asText());
+
+        JsonNode page = json.readTree(mvc.perform(get("/api/query/jobs")
+                        .header(HEADER_USER_ID, USER).param("projectId", "pg_1"))
+                .andReturn().getResponse().getContentAsString());
+        assertEquals(0, page.get("code").asInt());
+        assertEquals(1, page.get("data").get("total").asLong());
+
+        var foreign = json.writeValueAsString(Map.of(
+                "requestId", UUID.randomUUID().toString(),
+                "datasourceId", "ds_1",
+                "sql", sql,
+                "projectId", "pg_other"));
+        var denied = mvc.perform(post("/api/query/jobs")
+                .header(HEADER_USER_ID, USER).contentType("application/json").content(foreign));
+        assertEquals(404, denied.andReturn().getResponse().getStatus() == 404 ? 404 : json
+                .readTree(denied.andReturn().getResponse().getContentAsString()).get("code").asInt());
     }
 
     private void insertUsageJob(String owner, QueryJobStatus status, LocalDateTime submitted, Integer seconds) {

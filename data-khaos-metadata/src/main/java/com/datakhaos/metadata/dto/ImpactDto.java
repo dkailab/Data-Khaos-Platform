@@ -12,6 +12,7 @@ public record ImpactDto(
         List<MetricRef> metrics,
         List<ChatQueryRef> chatQueries,
         List<DashboardRef> dashboards,
+        List<RealtimeJobRef> realtimeJobs,
         String scopeNote) {
 
     public record MetricRef(String metricCode, String metricName, String modelId, String unit) {
@@ -21,5 +22,11 @@ public record ImpactDto(
     }
 
     public record DashboardRef(String id, String name, String dashboardId) {
+    }
+
+    /** 实时血缘关联：Flink 资产/运行 */
+    public record RealtimeJobRef(String assetId, String projectId, String runId, String relationType,
+                                 String targetName, String state, String engineJobId,
+                                 java.time.LocalDateTime updatedAt) {
     }
 }

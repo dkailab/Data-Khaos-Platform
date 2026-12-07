@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -43,10 +44,11 @@ public class ImpactService {
         List<ImpactDto.MetricRef> metrics = metrics(asset);
         List<ImpactDto.ChatQueryRef> chatQueries = chatQueries(metrics);
         List<ImpactDto.DashboardRef> dashboards = dashboards(asset);
+        List<ImpactDto.RealtimeJobRef> realtimeJobs = realtimeJobs(asset);
 
-        return new ImpactDto(asset, downstream, metrics, chatQueries, dashboards,
+        return new ImpactDto(asset, downstream, metrics, chatQueries, dashboards, realtimeJobs,
                 dashboards.isEmpty() && tableExists("visual_dashboard_item")
-                        ? "当前库存在 BI 组件表但未匹配到该数据源" : "组合部署含 BI 组件；独立库需另行聚合");
+                        ? "当前库存在 BI 组件表但未匹配到该数据源" : "组合部署含 BI 组件与实时血缘；独立库需另行聚合");
     }
 
     private List<AssetTable> listTables(List<String> ids) {
@@ -101,6 +103,25 @@ public class ImpactService {
                 (rs, i) -> new ImpactDto.DashboardRef(rs.getString("id"), rs.getString("name"),
                         rs.getString("dashboardId")),
                 asset.getDatasourceId());
+    }
+
+    /** 实时血缘：写入该表的 Flink 资产及其最近运行（依赖 RT-02 的运行关联）。 */
+    private List<ImpactDto.RealtimeJobRef> realtimeJobs(AssetTable asset) {
+        if (!tableExists("flink_table_lineage") || !tableExists("flink_deployment")) {
+            return List.of();
+        }
+        return jdbc.query(
+                "SELECT l.asset_id AS assetId, l.project_id AS projectId, l.run_id AS runId, "
+                        + "l.relation_type AS relationType, l.target_name AS targetName, "
+                        + "d.state AS state, d.engine_job_id AS engineJobId, d.update_time AS updatedAt "
+                        + "FROM flink_table_lineage l LEFT JOIN flink_deployment d ON d.id = l.run_id "
+                        + "WHERE l.target_asset_id = ? OR l.source_asset_id = ? "
+                        + "ORDER BY l.create_time DESC LIMIT 20",
+                (rs, i) -> new ImpactDto.RealtimeJobRef(rs.getString("assetId"), rs.getString("projectId"),
+                        rs.getString("runId"), rs.getString("relationType"), rs.getString("targetName"),
+                        rs.getString("state"), rs.getString("engineJobId"),
+                        rs.getObject("updatedAt", LocalDateTime.class)),
+                asset.getId(), asset.getId());
     }
 
     private boolean tableExists(String name) {

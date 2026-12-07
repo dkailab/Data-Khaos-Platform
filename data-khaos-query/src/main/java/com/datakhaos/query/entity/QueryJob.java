@@ -13,6 +13,8 @@ import java.time.LocalDateTime;
 @TableName("query_job")
 public class QueryJob extends BaseEntity {
     private String userId;
+    /** 所属项目组ID（可选，提交时校验成员身份） */
+    private String projectId;
     private String requestId;
     private String datasourceId;
     private String databaseName;

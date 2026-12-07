@@ -31,8 +31,9 @@ public class QueryJobController {
                                             @RequestParam(defaultValue = "10") long size,
                                             @RequestParam(required = false) QueryJobStatus status,
                                             @RequestParam(required = false)
-                                            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate submittedOn) {
-        return R.ok(jobs.page(current, size, status, submittedOn));
+                                            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate submittedOn,
+                                            @RequestParam(required = false) String projectId) {
+        return R.ok(jobs.page(current, size, status, submittedOn, projectId));
     }
 
     @GetMapping("/usage")
