@@ -44,8 +44,9 @@ public class VisualController {
     @GetMapping("/dashboard/page")
     public R<PageResult<VisualDashboard>> dashboardPage(@RequestParam(defaultValue = "1") long current,
                                                         @RequestParam(defaultValue = "10") long size,
-                                                        @RequestParam(required = false) String keyword) {
-        return R.ok(visualService.dashboardPage(current, size, keyword));
+                                                        @RequestParam(required = false) String keyword,
+                                                        @RequestParam(required = false) String projectId) {
+        return R.ok(visualService.dashboardPage(current, size, keyword, projectId));
     }
 
     @Operation(summary = "仪表板详情")

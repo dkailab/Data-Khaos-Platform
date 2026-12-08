@@ -10,6 +10,8 @@ import com.datakhaos.common.security.MetadataHolder;
 import com.datakhaos.common.security.SqlAuditUtil;
 import com.datakhaos.datasource.api.model.ColumnInfo;
 import com.datakhaos.datasource.api.model.QueryResult;
+import com.datakhaos.permission.api.model.ProjectGroupDto;
+import com.datakhaos.permission.api.service.PermissionApiClient;
 import com.datakhaos.visual.dto.AdhocExecuteResponse;
 import com.datakhaos.visual.dto.AdhocQueryRequest;
 import com.datakhaos.visual.dto.AdhocSaveRequest;
@@ -57,6 +59,7 @@ public class VisualService {
     private final ObjectMapper objectMapper;
     private final BiGatewayClient biGateway;
     private final OrderDashboardService orders;
+    private final PermissionApiClient permissions;
 
     /** 即席查询结果行数上限（防止大结果集拖垮前端/网络） */
     @Value("${visual.adhoc.max-rows:10000}")
@@ -64,12 +67,31 @@ public class VisualService {
 
     // ==================== 仪表板 ====================
 
-    public PageResult<VisualDashboard> dashboardPage(long current, long size, String keyword) {
+    public PageResult<VisualDashboard> dashboardPage(long current, long size, String keyword, String projectId) {
+        String projectFilter = StrUtil.trimToNull(projectId);
+        if (projectFilter != null) {
+            requireProjectMember(MetadataHolder.getUserId(), projectFilter);
+        }
         Page<VisualDashboard> page = dashboardMapper.selectPage(new Page<>(current, size),
                 new LambdaQueryWrapper<VisualDashboard>()
+                        .eq(projectFilter != null, VisualDashboard::getProjectId, projectFilter)
                         .like(StrUtil.isNotBlank(keyword), VisualDashboard::getName, keyword)
                         .orderByDesc(VisualDashboard::getCreateTime));
         return PageResult.of(page.getCurrent(), page.getSize(), page.getTotal(), page.getRecords());
+    }
+
+    /** 项目归属校验：当前用户必须是该项目组成员（撤权后立即收紧可见范围）。 */
+    private void requireProjectMember(String userId, String projectId) {
+        List<ProjectGroupDto> groups;
+        try {
+            groups = permissions.getUserPermission(userId).getProjectGroups();
+        } catch (RuntimeException e) {
+            throw new BusinessException(ResultCode.SYSTEM_ERROR, "权限服务暂不可用，无法校验项目组");
+        }
+        boolean member = groups != null && groups.stream().anyMatch(g -> projectId.equals(g.getId()));
+        if (!member) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "不是项目 " + projectId + " 的成员");
+        }
     }
 
     public VisualDashboard getDashboard(String id) {
@@ -84,6 +106,9 @@ public class VisualService {
     public String createDashboard(VisualDashboard dashboard) {
         if (StrUtil.isBlank(dashboard.getName())) {
             throw new BusinessException("仪表板名称不能为空");
+        }
+        if (StrUtil.isNotBlank(dashboard.getProjectId())) {
+            requireProjectMember(MetadataHolder.getUserId(), dashboard.getProjectId());
         }
         dashboard.setStatus(dashboard.getStatus() == null ? 1 : dashboard.getStatus());
         dashboard.setRefreshInterval(dashboard.getRefreshInterval() == null ? 60 : dashboard.getRefreshInterval());
@@ -100,6 +125,9 @@ public class VisualService {
             throw new BusinessException("仪表板ID不能为空");
         }
         getDashboard(dashboard.getId());
+        if (StrUtil.isNotBlank(dashboard.getProjectId())) {
+            requireProjectMember(MetadataHolder.getUserId(), dashboard.getProjectId());
+        }
         dashboardMapper.updateById(dashboard);
     }
 

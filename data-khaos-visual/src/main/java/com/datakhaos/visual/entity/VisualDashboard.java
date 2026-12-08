@@ -30,6 +30,8 @@ public class VisualDashboard extends BaseEntity {
     private Integer refreshInterval;
 
     /** 状态 0:停用 1:草稿 2:已上线 */
+    /** 所属项目组ID（BI-03 迁移新增） */
+    private String projectId;
     private Integer status;
 
     /** 当前版本号 */

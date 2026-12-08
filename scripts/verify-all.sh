@@ -76,6 +76,10 @@ if [ "$RUNTIME" = 1 ]; then
     run_script verify-warehouse-realtime 180 bash scripts/verify-warehouse-realtime.sh
 fi
 
+section "2.5/5 通用 SQL 权限与 BI 项目范围"
+run_script verify-query-permission 300 bash scripts/verify-query-permission.sh
+run_script verify-bi-project-scope 300 bash scripts/verify-bi-project-scope.sh
+
 section "3/5 BIChat"
 ADMIN_PASS="${DK_PASSWORD:-admin123}" run_script verify-bichat 180 bash scripts/verify-bichat.sh
 if [ "$RUNTIME" = 1 ] && [ "$QUICK" = 0 ]; then
