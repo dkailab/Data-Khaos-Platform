@@ -115,12 +115,25 @@ docker compose -f docker/docker-compose.yml --profile visual up -d visual
 DK_PASSWORD=admin123 bash scripts/verify-order-dashboard.sh
 ```
 
-## 6. 未覆盖与后续
+## 6. BI 项目范围与撤权清空
+
+看板/数据集带 `project_id`（BI-03 迁移），现在真正参与访问控制：
+
+- `POST/PUT /api/visual/dashboard` 携带 `projectId` 时校验当前用户的项目组成员身份；
+- `GET /api/visual/dashboard/page?projectId=` 只返回该项目下的看板；撤权后过滤立即收紧为无权限（403），即“原授权范围结果被清空”；
+- 通用 SQL 表权限 `PERMISSION_CHECK=true` 已复验：授权用户放行、无授权 403、超管绕过。
+
+```bash
+scripts/verify-bi-project-scope.sh    # 6 项：归属创建、过滤可见、非成员拒绝、撤权清空、恢复
+scripts/verify-query-permission.sh    # 3 项：lisi 放行 / wangwu 403 / admin 绕过
+```
+
+## 7. 未覆盖与后续
 
 - BI 的看板、数据集和版本表当前没有 `projectId` 字段，项目切换与撤权后的结果清理需要在 BI-03 引入项目关联后，按项目上下文重新加载并清空旧结果；当前已验证身份切换、401 和查询失败时组件结果会被清空。
 - `PERMISSION_CHECK` 默认仍为 `false`（沿用现有部署配置）。订单契约的受限账号已在上一节验证；通用 SQL 的 403 与行/列策略一致性应在打开该开关后，用两个具备不同表授权的账号复验。
 - 独立网络、独立数据库账号的隔离验收属于 BI-03 独立发布范围，需在独立 Compose/网络中复跑本页第 5 节的请求。
 
-## 7. 回滚
+## 8. 回滚
 
 本次改动没有数据库迁移。回滚时恢复 `data-khaos-visual` 与 `data-khaos-query-api` 的代码并重建镜像即可；若只是临时切回旧网关，可通过 `PAAS_GATEWAY_URL`/`PAAS_QUERY_PATH` 调整目标，不涉及数据变更。
