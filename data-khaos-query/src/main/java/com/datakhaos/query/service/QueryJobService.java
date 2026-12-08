@@ -14,6 +14,7 @@ import com.datakhaos.datasource.api.model.QueryResult;
 import com.datakhaos.query.dto.QueryJobRequest;
 import com.datakhaos.query.dto.QueryJobView;
 import com.datakhaos.query.dto.QueryUsageDay;
+import com.datakhaos.query.dto.QueryUsageRow;
 import com.datakhaos.query.entity.QueryJob;
 import com.datakhaos.query.entity.QueryJobStatus;
 import com.datakhaos.query.mapper.QueryJobMapper;
@@ -29,6 +30,7 @@ import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -111,18 +113,32 @@ public class QueryJobService {
                 page.getRecords().stream().map(this::view).toList());
     }
 
-    public List<QueryUsageDay> usage(int days) {
+    public List<QueryUsageDay> usage(int days, String projectId) {
         String owner = requireOwner();
         if (days < 1 || days > 30) {
             throw new BusinessException(ResultCode.VALIDATE_FAILED, "用量统计范围须为 1 至 30 天");
         }
+        String projectFilter = StrUtil.trimToNull(projectId);
+        if (projectFilter != null) {
+            requireProjectMember(owner, projectFilter);
+        }
         LocalDate until = LocalDate.now().plusDays(1);
         LocalDate from = until.minusDays(days);
-        Map<LocalDate, QueryUsageDay> usage = mapper.summarizeUsage(owner, from.atStartOfDay(), until.atStartOfDay())
-                .stream().collect(Collectors.toMap(QueryUsageDay::submittedOn, Function.identity()));
+        Map<LocalDate, QueryUsageDay> usage = new LinkedHashMap<>();
+        List<QueryUsageRow> rows = projectFilter == null
+                ? mapper.summarizeUsage(owner, from.atStartOfDay(), until.atStartOfDay())
+                : mapper.summarizeUsageForProject(owner, projectFilter, from.atStartOfDay(), until.atStartOfDay());
+        for (QueryUsageRow row : rows) {
+            usage.put(row.submittedOn(), toUsageDay(row, projectFilter));
+        }
         return from.datesUntil(until)
-                .map(day -> usage.getOrDefault(day, QueryUsageDay.empty(day)))
+                .map(day -> usage.getOrDefault(day, QueryUsageDay.empty(day).withProjectId(projectFilter)))
                 .toList();
+    }
+
+    private static QueryUsageDay toUsageDay(QueryUsageRow row, String projectId) {
+        return new QueryUsageDay(row.submittedOn(), row.succeeded(), row.failed(), row.cancelled(),
+                row.active(), row.timedSuccesses(), row.executionSeconds(), projectId);
     }
 
     public QueryJobView detail(String id) {

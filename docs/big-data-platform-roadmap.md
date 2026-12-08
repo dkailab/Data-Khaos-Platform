@@ -232,3 +232,16 @@ bash scripts/test-fast.sh data-khaos-query,data-khaos-visual
 - 火山引擎 DataLeap 对标多引擎之上的研发、治理、资产和指标体验。先完成一组引擎，再以可测试的适配协议扩展。 [火山引擎 DataLeap](https://docs.volcengine.com/docs/big-data-research-and-development-governance-suite/introduction-to-dataleap?lang=zh)
 
 个人技术产出以仓库内可复现演示、设计决策、故障和恢复测试、运行数据及基准记录为主。性能数据包含运行环境、数据量、配置和结果。首个公开发行以可复现的批链路为验收，发行说明按实际验证范围列出能力。
+
+## 可复跑证据索引（RT/GOV/API/SQL + OPS-01）
+
+| 能力 | 验证入口 | 结果 |
+| --- | --- | --- |
+| RT-02 提交失败/回执恢复/同键重放 | `scripts/verify-flink-recovery.sh` | PASS（模拟网关；真实网关可选） |
+| RT-03 实时 ADS 对账与按日重算 | `examples/realtime-orders/verify.py --reconcile-project ...` | 见 [realtime-warehouse.md](paas/realtime-warehouse.md) |
+| API-02 实时 ADS 契约（已产出/空/未产出） | `scripts/verify-warehouse-realtime.sh` | PASS |
+| GOV-01 离线血缘影响分析 | `scripts/verify-impact-analysis.sh` | 8/8 PASS |
+| SQL-01 查询任务归项目与身份 | `scripts/verify-query-job-ownership.sh` | 9/9 PASS |
+| BIChat 只读问数 | `scripts/verify-bichat.sh`、`verify-bichat-combos.sh`、`verify-bichat-permission.sh`、`verify-bichat-addresses.sh` | 19+12+2+4 全 PASS |
+| OPS-01 备份恢复/负载/告警 | `scripts/paas-backup.sh`、`paas-restore.sh`、`verify-ops-load.sh`、`verify-ops-alerts.sh`、`verify-biz-alarms.sh` | 9+7+6+6 项断言 PASS |
+| 订单看板端到端 | `scripts/verify-order-dashboard.sh` | 14/14 PASS |

@@ -62,6 +62,14 @@ P2="$(curl -s -m 15 "$BASE/api/query/jobs?current=1&size=10&projectId=pg_002" -H
 CROSS="$(curl -s -m 15 "$BASE/api/query/jobs/$JOB_ID" -H "Authorization: Bearer $OT")"
 [ "$(code_of "$CROSS")" = "404" ] && ok "跨用户读取任务被拒（404）" || bad "跨用户读取结果: $CROSS"
 
+echo "-- 6. 用量按项目聚合 --"
+UA="$(curl -s -m 15 "$BASE/api/query/jobs/usage?days=7&projectId=pg_001" -H "Authorization: Bearer $MT")"
+[ "$(code_of "$UA")" = "0" ] && ok "项目用量可读（pg_001）" || bad "项目用量失败: $UA"
+UP=$(printf '%s' "$UA" | python3 -c 'import sys,json;d=json.load(sys.stdin);rows=d.get("data") or [];print(rows[0].get("projectId") if rows else "")' 2>/dev/null)
+[ "$UP" = "pg_001" ] && ok "用量行带 projectId" || bad "用量缺少 projectId: $UP"
+UD="$(curl -s -m 15 "$BASE/api/query/jobs/usage?days=7&projectId=pg_001" -H "Authorization: Bearer $FT")"
+[ "$(code_of "$UD")" = "404" ] && ok "非成员查项目用量被拒（404）" || bad "越权用量结果: $UD"
+
 echo
 echo "检查项 $((PASS+FAIL))，通过 ${PASS}，失败 ${FAIL}，结果 $([ "$FAIL" -eq 0 ] && echo PASS || echo FAIL)"
 [ "$FAIL" -eq 0 ]

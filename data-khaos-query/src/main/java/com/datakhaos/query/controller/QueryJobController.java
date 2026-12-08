@@ -37,8 +37,9 @@ public class QueryJobController {
     }
 
     @GetMapping("/usage")
-    public R<List<QueryUsageDay>> usage(@RequestParam(defaultValue = "7") int days) {
-        return R.ok(jobs.usage(days));
+    public R<List<QueryUsageDay>> usage(@RequestParam(defaultValue = "7") int days,
+                                        @RequestParam(required = false) String projectId) {
+        return R.ok(jobs.usage(days, projectId));
     }
 
     @GetMapping("/{id}")
