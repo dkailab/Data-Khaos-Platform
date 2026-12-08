@@ -3,6 +3,32 @@
 set -euo pipefail
 
 : "${DK_TOKEN:?set a test project member token with development and ADS SELECT permissions}"
+# 观测时间是相对时间：演示数据会随日期变旧，这里按原始偏移把夹具刷新到“当下”，
+# 保证 FRESH/STALE 等断言可重复执行（可用 DK_REFRESH_FIXTURE=0 关闭）。
+if [ "${DK_REFRESH_FIXTURE:-1}" = "1" ] && command -v docker >/dev/null 2>&1; then
+  mysql_c="${DK_MYSQL_CONTAINER:-dk-mysql}"
+  if docker ps --format '{{.Names}}' | grep -qx "$mysql_c"; then
+    docker exec -i -e MYSQL_PWD="${DK_DB_PASS:-root123456}" "$mysql_c" mysql data_khaos >/dev/null 2>&1 <<'SQL'
+SET @o = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 8 HOUR);
+UPDATE rt_ads_city_sales SET seen_ts =
+  CASE WHEN sale_day = '2026-11-20' THEN @o
+       WHEN city_name = 'alpha' THEN @o - INTERVAL 2 DAY
+       WHEN city_name = 'bravo' THEN @o - INTERVAL 1 DAY
+       ELSE @o - INTERVAL 60 SECOND END
+  WHERE sale_day BETWEEN '2026-11-17' AND '2026-11-20';
+UPDATE rt_ads_city_sales_batch SET seen_ts =
+  CASE WHEN city_name = 'zeta' THEN @o - INTERVAL 2 DAY ELSE @o - INTERVAL 3 DAY END
+  WHERE sale_day BETWEEN '2026-11-17' AND '2026-11-20';
+UPDATE rt_city_sales_progress SET processed_ts = @o - INTERVAL 1 HOUR
+  WHERE source_day IN ('2026-11-17', '2026-11-18');
+UPDATE rt_city_sales_progress SET processed_ts = @o WHERE source_day = '2026-11-20';
+UPDATE rt_ads_region_day SET observed_at = @o WHERE biz_date = '2026-11-17';
+UPDATE rt_ads_region_day_events SET advanced_at = @o WHERE biz_date = '2026-11-17';
+UPDATE rt_ads_region_day_batch SET observed_at = @o WHERE biz_date = '2026-11-17';
+SQL
+  fi
+fi
+
 gateway=${DK_GATEWAY:-http://localhost:8099}
 project=${DK_PROJECT_ID:-pg_001}
 code=${DK_API_CODE:-verify-city-sales-$(date +%s)-$RANDOM}

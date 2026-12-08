@@ -245,3 +245,4 @@ bash scripts/test-fast.sh data-khaos-query,data-khaos-visual
 | BIChat 只读问数 | `scripts/verify-bichat.sh`、`verify-bichat-combos.sh`、`verify-bichat-permission.sh`、`verify-bichat-addresses.sh` | 19+12+2+4 全 PASS |
 | OPS-01 备份恢复/负载/告警 | `scripts/paas-backup.sh`、`paas-restore.sh`、`verify-ops-load.sh`、`verify-ops-alerts.sh`、`verify-biz-alarms.sh` | 9+7+6+6 项断言 PASS |
 | 订单看板端到端 | `scripts/verify-order-dashboard.sh` | 14/14 PASS |
+| 全量回归门 | `scripts/verify-all.sh` | 12 套件全 PASS，单测 216（报告见 `docs/assets/release-check-*.md`） |
