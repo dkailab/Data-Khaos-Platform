@@ -19,6 +19,14 @@ import type {
   SqlSelectionPreview,
 } from '@/api/flinkStudio'
 
+const settingsTab = computed<Tab | null>(() => tabs.find(item => item.settings) ?? null)
+const settingsVisible = computed({
+  get: () => settingsTab.value !== null,
+  set: (visible: boolean) => {
+    if (!visible) settingsTab.value!.settings = false
+  },
+})
+
 const { t } = useI18n()
 
 const props = defineProps<{ project: string; assets: FlinkAsset[]; fixedMode?: FlinkMode; canRun: boolean }>()
@@ -297,12 +305,17 @@ async function save(tab: Tab) {
   }
 }
 
+/** 点击「提交版本」弹出配置弹窗（避免右侧面板挤压编辑区）。 */
+function openSubmitDialog(tab: Tab) {
+  tab.error = ''
+  tab.settings = true
+}
+
 /** 提交版本：要求完整信息（编码、名称、版本说明、SQL 与运行配置）。 */
 async function submitVersion(tab: Tab) {
   if (tab.busy || tab.scratch) return
   const { code, name, note, sql, functions, parallelism } = tab.draft
   if (!name.trim() || !code.trim() || !note.trim() || !sql.trim() || !parallelism || functions.some(item => !item.assetId || !item.version)) {
-    tab.settings = true
     tab.error = '请填写编码、名称、版本说明、SQL 和完整的运行配置。'
     return
   }
@@ -557,8 +570,8 @@ function field(value: unknown) {
                   <template #icon><Setting /></template>设置
                 </DkButton>
                 <DkButton variant="quiet" :disabled="!!tab.busy" :loading="tab.busy === 'save'" @click="save(tab)" title="保存草稿：允许版本说明为空">保存</DkButton>
-                <DkButton variant="primary" :disabled="!!tab.busy" :loading="tab.busy === 'submit'" @click="submitVersion(tab)"
-                  title="提交版本：需要编码、名称、版本说明、SQL 和完整运行配置">提交版本</DkButton>
+                <DkButton variant="primary" :disabled="!!tab.busy" :loading="tab.busy === 'submit'" @click="openSubmitDialog(tab)"
+                  title="提交版本：校验通过后创建正式版本">提交版本</DkButton>
                 <DkButton v-if="!tab.scratch && tab.assetId" variant="quiet"
                   :aria-pressed="tab.bottom === 'history'" @click="tab.bottom === 'history' ? tab.bottom = undefined : showBottom(tab, 'history')">
                   <template #icon><Clock /></template>版本历史
@@ -574,39 +587,7 @@ function field(value: unknown) {
             <div class="ide-edit" :class="{ 'with-settings': tab.settings }">
               <JobCodeEditor v-model="tab.draft.sql" :language="tab.language" :label="label(tab) + ' 代码编辑器'"
                 :readonly="!!tab.busy && ['save', 'restore', 'execute'].includes(tab.busy)" @selection="tab.selection = $event" />
-              <aside v-if="tab.settings" class="job-settings" aria-label="作业设置">
-                <el-form label-position="top" :disabled="['save', 'restore', 'execute'].includes(tab.busy)">
-                  <el-form-item label="作业名称"><el-input v-model="tab.draft.name" aria-label="作业名称" maxlength="200" /></el-form-item>
-                  <el-form-item label="作业编码"><el-input v-model="tab.draft.code" aria-label="作业编码" maxlength="64" :disabled="!!tab.assetId" /></el-form-item>
-                  <el-form-item label="版本说明"><el-input v-model="tab.draft.note" aria-label="版本说明" type="textarea" :rows="2" maxlength="500" /></el-form-item>
-                  <el-form-item label="运行模式">
-                    <el-select v-model="tab.draft.mode" aria-label="运行模式" :disabled="tab.modeLocked">
-                      <el-option value="STREAMING" label="流式" /><el-option value="BATCH" label="批处理" />
-                    </el-select>
-                  </el-form-item>
-                  <el-form-item label="并行度"><el-input-number v-model="tab.draft.parallelism" aria-label="并行度" :min="1" :max="1024" /></el-form-item>
-                  <el-form-item label="参数配置">
-                    <div v-for="(param, index) in tab.draft.parameters" :key="index" class="job-dependency">
-                      <el-input v-model="param.key" aria-label="参数名" placeholder="参数名（如 Last1_Day）" maxlength="64" />
-                      <el-input v-model="param.value" aria-label="参数默认值" placeholder="默认值" maxlength="200" />
-                      <DkButton variant="quiet" @click="tab.draft.parameters.splice(index, 1)">移除</DkButton>
-                    </div>
-                    <DkButton :disabled="tab.draft.parameters.length >= 20"
-                      @click="tab.draft.parameters.push({ key: '', value: '' })">添加参数</DkButton>
-                  </el-form-item>
-                  <el-form-item label="函数依赖">
-                    <div v-for="(dep, index) in tab.draft.functions" :key="index" class="job-dependency">
-                      <el-select v-model="dep.assetId" aria-label="依赖函数" placeholder="搜索函数" filterable remote
-                        :remote-method="loadFunctions" @visible-change="$event && !functionOptions.length && loadFunctions()" @change="changeFunction(dep)">
-                        <el-option v-for="row in functionOptions" :key="row.id" :value="row.id" :label="`${row.name} · v${row.currentVersion}`" />
-                      </el-select>
-                      <el-input-number v-model="dep.version" aria-label="依赖版本" :min="1" />
-                      <DkButton variant="quiet" @click="tab.draft.functions.splice(index, 1)">移除</DkButton>
-                    </div>
-                    <DkButton :disabled="tab.draft.functions.length >= 20" @click="tab.draft.functions.push({ assetId: '', version: 1 })">添加函数</DkButton>
-                  </el-form-item>
-                </el-form>
-              </aside>
+              <!-- 设置表单已迁移到「运行与版本配置」弹窗 -->
             </div>
 
             <div class="bottom-toolbar" role="group" aria-label="结果与历史">
@@ -685,6 +666,55 @@ function field(value: unknown) {
       </template>
     </el-dialog>
   </el-dialog>
+
+      <!-- 运行与版本配置：弹窗形式，窗口再小也不挤压 SQL 编辑区 -->
+      <el-dialog v-model="settingsVisible" title="运行与版本配置" width="560px" top="8vh"
+        :close-on-click-modal="false" append-to-body>
+        <div v-if="settingsTab" class="job-dialog-form">
+          <el-alert v-if="settingsTab.error" type="error" :closable="false" show-icon class="job-dialog-alert">
+            {{ settingsTab.error }}
+          </el-alert>
+          <el-form label-position="top" :disabled="!!settingsTab.busy || settingsTab.scratch">
+            <el-form-item label="作业名称"><el-input v-model="settingsTab.draft.name" aria-label="作业名称" maxlength="200" /></el-form-item>
+            <el-form-item label="作业编码"><el-input v-model="settingsTab.draft.code" aria-label="作业编码" maxlength="64" :disabled="!!settingsTab.assetId" /></el-form-item>
+            <el-form-item label="版本说明"><el-input v-model="settingsTab.draft.note" aria-label="版本说明" type="textarea" :rows="2" maxlength="500" /></el-form-item>
+            <el-form-item label="运行模式">
+              <el-select v-model="settingsTab.draft.mode" aria-label="运行模式" :disabled="settingsTab.modeLocked">
+                <el-option value="STREAMING" label="流式" /><el-option value="BATCH" label="批处理" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="并行度"><el-input-number v-model="settingsTab.draft.parallelism" aria-label="并行度" :min="1" :max="1024" /></el-form-item>
+            <el-form-item label="参数配置">
+              <div v-for="(param, index) in settingsTab.draft.parameters" :key="index" class="job-dependency">
+                <el-input v-model="param.key" aria-label="参数名" placeholder="参数名（如 Last1_Day）" maxlength="64" />
+                <el-input v-model="param.value" aria-label="参数默认值" placeholder="默认值" maxlength="200" />
+                <DkButton variant="quiet" @click="settingsTab.draft.parameters.splice(index, 1)">移除</DkButton>
+              </div>
+              <DkButton :disabled="settingsTab.draft.parameters.length >= 20"
+                @click="settingsTab.draft.parameters.push({ key: '', value: '' })">添加参数</DkButton>
+            </el-form-item>
+            <el-form-item label="函数依赖">
+              <div v-for="(dep, index) in settingsTab.draft.functions" :key="index" class="job-dependency">
+                <el-select v-model="dep.assetId" aria-label="依赖函数" placeholder="搜索函数" filterable remote
+                  :remote-method="loadFunctions" @visible-change="$event && !functionOptions.length && loadFunctions()" @change="changeFunction(dep)">
+                  <el-option v-for="row in functionOptions" :key="row.id" :value="row.id" :label="`${row.name} · v${row.currentVersion}`" />
+                </el-select>
+                <el-input-number v-model="dep.version" aria-label="依赖版本" :min="1" />
+                <DkButton variant="quiet" @click="settingsTab.draft.functions.splice(index, 1)">移除</DkButton>
+              </div>
+              <DkButton :disabled="settingsTab.draft.functions.length >= 20"
+                @click="settingsTab.draft.functions.push({ assetId: '', version: 1 })">添加函数</DkButton>
+            </el-form-item>
+          </el-form>
+        </div>
+        <template #footer>
+          <DkButton variant="quiet" @click="settingsVisible = false">取消</DkButton>
+          <DkButton :disabled="!!settingsTab?.busy" :loading="settingsTab?.busy === 'save'" @click="save(settingsTab!)">保存草稿</DkButton>
+          <DkButton variant="primary" :disabled="!!settingsTab?.busy" :loading="settingsTab?.busy === 'submit'"
+            @click="submitVersion(settingsTab!)">提交版本</DkButton>
+        </template>
+      </el-dialog>
+
 </template>
 
 <style scoped>
