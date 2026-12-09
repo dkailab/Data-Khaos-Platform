@@ -32,6 +32,7 @@ export interface FlinkDefinition {
   jarUri?: string
   functionType?: FlinkFunctionType | null
   jarJob?: { jarId: string; entryClass: string; arguments: string[] }
+  parameters?: Record<string, string>
 }
 
 export interface FlinkRevision {

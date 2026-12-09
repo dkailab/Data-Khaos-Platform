@@ -279,7 +279,7 @@ public class FlinkStudioService {
                 throw invalid("请选择函数语言并填写 JVM 全限定类名");
             }
             return new FlinkDefinition(null, null, null, null, input.language(), className, jarUri(input.jarUri()),
-                    input.functionType(), null);
+                    input.functionType(), null, null);
         }
         if (input.functionType() != null || input.language() != null || input.className() != null || input.jarUri() != null) {
             throw invalid("作业通过函数版本引用登记 UDF");
@@ -302,7 +302,7 @@ public class FlinkStudioService {
                 throw invalid("最多 64 个启动参数，每项不超过 2048 字符且不能含 NUL");
             }
             return new FlinkDefinition(input.mode(), input.parallelism(), null, null, null, null, null,
-                    null, new JarJob(jarId, entry, List.copyOf(arguments)));
+                    null, new JarJob(jarId, entry, List.copyOf(arguments)), null);
         }
         if (input.jarJob() != null) throw invalid("SQL 作业不接受 JAR 作业配置");
         String sql = required(input.sql(), MAX_SQL_LENGTH, "SQL");
@@ -324,7 +324,19 @@ public class FlinkStudioService {
                 refs.add(new FunctionRef(function.getId(), ref.version()));
             }
         }
-        return new FlinkDefinition(input.mode(), input.parallelism(), sql, List.copyOf(refs), null, null, null, null, null);
+        java.util.Map<String, String> parameters = new java.util.LinkedHashMap<>();
+        if (input.parameters() != null) {
+            for (var entry : input.parameters().entrySet()) {
+                String key = entry.getKey() == null ? "" : entry.getKey().trim();
+                String value = entry.getValue() == null ? "" : entry.getValue().trim();
+                if (key.isEmpty() || key.length() > 64 || value.length() > 1024 || parameters.containsKey(key)) {
+                    throw invalid("参数名需非空且不超过 64 字符、参数值不超过 1024 字符，且不可重复");
+                }
+                parameters.put(key, value);
+            }
+        }
+        return new FlinkDefinition(input.mode(), input.parallelism(), sql, List.copyOf(refs), null, null, null,
+                null, null, java.util.Map.copyOf(parameters));
     }
 
     private String jarUri(String value) {

@@ -35,6 +35,7 @@ interface Draft {
   mode: FlinkMode
   parallelism: number
   functions: FunctionRef[]
+  parameters: { key: string; value: string }[]
 }
 
 interface Tab {
@@ -107,6 +108,7 @@ function draftFrom(version?: FlinkVersionView): Draft {
     mode: version?.definition.mode ?? props.fixedMode ?? 'STREAMING',
     parallelism: version?.definition.parallelism ?? 1,
     functions: version?.definition.functions?.map(item => ({ ...item })) ?? [],
+    parameters: Object.entries(version?.definition.parameters ?? {}).map(([key, value]) => ({ key, value })),
   }
 }
 
@@ -243,6 +245,7 @@ function definition(tab: Tab): FlinkDefinition {
   return {
     mode: tab.draft.mode, parallelism: tab.draft.parallelism, sql: tab.draft.sql,
     functions: tab.draft.functions.map(item => ({ ...item })),
+    parameters: Object.fromEntries(tab.draft.parameters.filter(item => item.key.trim()).map(item => [item.key.trim(), item.value])),
   }
 }
 
@@ -263,7 +266,39 @@ function accept(tab: Tab, saved: FlinkVersionView) {
   void findAssets()
 }
 
+/** 公共：写入并接收服务端返回的版本视图 */
+async function persist(tab: Tab, note: string) {
+  const input = { name: tab.draft.name, note, definition: definition(tab) }
+  const saved = tab.assetId && tab.version
+    ? await saveFlinkAsset(props.project, tab.assetId, { ...input, expectedVersion: tab.version })
+    : await createFlinkAsset(props.project, { ...input, kind: 'JOB', code: tab.draft.code })
+  accept(tab, saved)
+  tab.message = `已保存 v${saved.revision.version}`
+  if (tab.bottom === 'history') await loadHistory(tab)
+}
+
+/** 保存：快速存草稿，允许版本说明为空（自动填“快速保存”）。 */
 async function save(tab: Tab) {
+  if (tab.busy || tab.scratch) return
+  const { name, sql } = tab.draft
+  if (!name.trim() || !sql.trim() || (!tab.assetId && !tab.draft.code.trim())) {
+    tab.settings = true
+    tab.error = !sql.trim() ? '请先填写 SQL。' : '请填写作业名称' + (tab.assetId ? '' : '与作业编码') + '。'
+    return
+  }
+  tab.busy = 'save'
+  tab.error = ''
+  try {
+    await persist(tab, tab.draft.note.trim() || '快速保存')
+  } catch (e) {
+    tab.error = errorText(e, '保存失败')
+  } finally {
+    tab.busy = ''
+  }
+}
+
+/** 提交版本：要求完整信息（编码、名称、版本说明、SQL 与运行配置）。 */
+async function submitVersion(tab: Tab) {
   if (tab.busy || tab.scratch) return
   const { code, name, note, sql, functions, parallelism } = tab.draft
   if (!name.trim() || !code.trim() || !note.trim() || !sql.trim() || !parallelism || functions.some(item => !item.assetId || !item.version)) {
@@ -271,18 +306,12 @@ async function save(tab: Tab) {
     tab.error = '请填写编码、名称、版本说明、SQL 和完整的运行配置。'
     return
   }
-  tab.busy = 'save'
+  tab.busy = 'submit'
   tab.error = ''
   try {
-    const input = { name, note, definition: definition(tab) }
-    const saved = tab.assetId && tab.version
-      ? await saveFlinkAsset(props.project, tab.assetId, { ...input, expectedVersion: tab.version })
-      : await createFlinkAsset(props.project, { ...input, kind: 'JOB', code })
-    accept(tab, saved)
-    tab.message = `已保存 v${saved.revision.version}`
-    if (tab.bottom === 'history') await loadHistory(tab)
+    await persist(tab, note.trim())
   } catch (e) {
-    tab.error = errorText(e, '保存版本失败')
+    tab.error = errorText(e, '提交版本失败')
   } finally {
     tab.busy = ''
   }
@@ -527,7 +556,17 @@ function field(value: unknown) {
                 <DkButton variant="quiet" :aria-expanded="tab.settings" @click="toggleSettings(tab)">
                   <template #icon><Setting /></template>设置
                 </DkButton>
-                <DkButton variant="primary" :disabled="!!tab.busy" :loading="tab.busy === 'save'" @click="save(tab)">保存版本</DkButton>
+                <DkButton variant="quiet" :disabled="!!tab.busy" :loading="tab.busy === 'save'" @click="save(tab)" title="保存草稿：允许版本说明为空">保存</DkButton>
+                <DkButton variant="primary" :disabled="!!tab.busy" :loading="tab.busy === 'submit'" @click="submitVersion(tab)"
+                  title="提交版本：需要编码、名称、版本说明、SQL 和完整运行配置">提交版本</DkButton>
+                <DkButton v-if="!tab.scratch && tab.assetId" variant="quiet"
+                  :aria-pressed="tab.bottom === 'history'" @click="tab.bottom === 'history' ? tab.bottom = undefined : showBottom(tab, 'history')">
+                  <template #icon><Clock /></template>版本历史
+                </DkButton>
+                <DkButton v-if="!tab.scratch && tab.assetId" variant="quiet"
+                  :aria-pressed="tab.bottom === 'runs'" @click="tab.bottom === 'runs' ? tab.bottom = undefined : showBottom(tab, 'runs')">
+                  执行记录
+                </DkButton>
               </template>
             </div>
 
@@ -546,6 +585,15 @@ function field(value: unknown) {
                     </el-select>
                   </el-form-item>
                   <el-form-item label="并行度"><el-input-number v-model="tab.draft.parallelism" aria-label="并行度" :min="1" :max="1024" /></el-form-item>
+                  <el-form-item label="参数配置">
+                    <div v-for="(param, index) in tab.draft.parameters" :key="index" class="job-dependency">
+                      <el-input v-model="param.key" aria-label="参数名" placeholder="参数名（如 Last1_Day）" maxlength="64" />
+                      <el-input v-model="param.value" aria-label="参数默认值" placeholder="默认值" maxlength="200" />
+                      <DkButton variant="quiet" @click="tab.draft.parameters.splice(index, 1)">移除</DkButton>
+                    </div>
+                    <DkButton :disabled="tab.draft.parameters.length >= 20"
+                      @click="tab.draft.parameters.push({ key: '', value: '' })">添加参数</DkButton>
+                  </el-form-item>
                   <el-form-item label="函数依赖">
                     <div v-for="(dep, index) in tab.draft.functions" :key="index" class="job-dependency">
                       <el-select v-model="dep.assetId" aria-label="依赖函数" placeholder="搜索函数" filterable remote
