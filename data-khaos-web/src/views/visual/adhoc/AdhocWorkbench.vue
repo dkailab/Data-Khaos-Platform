@@ -42,6 +42,7 @@
     <div class="right-panel">
       <div class="toolbar">
         <el-button type="primary" size="small" :icon="CaretRight" :loading="executing" @click="run">执行</el-button>
+        <el-button size="small" :icon="MagicStick" :disabled="!sqlText.trim()" @click="formatSqlText">{{ $t('sql.format') }}</el-button>
         <el-button size="small" :icon="Collection" @click="openSave">保存</el-button>
         <el-button size="small" :icon="Download" :disabled="!result" @click="exportCsv">导出 CSV</el-button>
         <el-button size="small" :icon="Share" :disabled="!result" @click="openSaveAsItem">存为组件</el-button>
@@ -190,7 +191,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { CaretRight, Clock, Collection, Download, Share } from '@element-plus/icons-vue'
+import { CaretRight, Clock, Collection, Download, MagicStick, Share } from '@element-plus/icons-vue'
+import { useI18n } from 'vue-i18n'
 import type { MetaDatasource, QueryResult, VisualAdhocQuery, VisualDashboard } from '@/types'
 import ChartRenderer from '@/components/chart/ChartRenderer.vue'
 import {
@@ -203,6 +205,7 @@ import {
   saveAdhocAsItem,
   saveAdhocQuery,
 } from '@/api/visual'
+import { formatSql } from '@/utils/sqlFormat'
 import { getStructure, syncMetadata } from '@/api/metadata'
 import { pageDatasources as pageDs } from '@/api/datasource'
 
@@ -216,6 +219,12 @@ const maxRows = 10000
 const datasources = ref<MetaDatasource[]>([])
 const datasourceId = ref('')
 const sqlText = ref('')
+
+const { t } = useI18n()
+function formatSqlText() {
+  const formatted = formatSql(sqlText.value, 'mysql')
+  if (formatted !== sqlText.value) sqlText.value = formatted
+}
 const sqlInputRef = ref<any>()
 
 const params = reactive<Record<string, string>>({})

@@ -390,4 +390,11 @@ export default {
 
   // ---------- 只读问数 ----------
   '只读问数': 'Read-only Q&A',
+  sql: {
+    format: 'Format',
+    formatTip: 'Format SQL in one click (keeps original on failure)',
+  },
+
+  // ---------- SQL 工具 ----------
+  '格式化': 'Format',
 }

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
-import { ArrowLeft, CircleCheck, Clock, Close, Document, Plus, Right, Setting, Share } from '@element-plus/icons-vue'
+import { ArrowLeft, CircleCheck, Clock, Close, Document, MagicStick, Plus, Right, Setting, Share } from '@element-plus/icons-vue'
 import { ElMessageBox } from 'element-plus'
+import { useI18n } from 'vue-i18n'
 import DkButton from '@/paas-ui/DkButton.vue'
+import { formatSql } from '@/utils/sqlFormat'
 import JobCodeEditor from './JobCodeEditor.vue'
 import JobSqlDiff from './JobSqlDiff.vue'
 import FlinkRunsPanel from './FlinkRunsPanel.vue'
@@ -16,6 +18,8 @@ import type {
   FlinkAsset, FlinkDefinition, FlinkLineage, FlinkMode, FlinkRevision, FlinkVersionView, FunctionRef,
   SqlSelectionPreview,
 } from '@/api/flinkStudio'
+
+const { t } = useI18n()
 
 const props = defineProps<{ project: string; assets: FlinkAsset[]; fixedMode?: FlinkMode; canRun: boolean }>()
 const emit = defineEmits<{ saved: [] }>()
@@ -108,6 +112,12 @@ function draftFrom(version?: FlinkVersionView): Draft {
 
 function dirty(tab: Tab) {
   return JSON.stringify(tab.draft) !== tab.initial
+}
+
+/** 一键格式化当前标签页 SQL（失败保持原样）。 */
+function formatCurrent(tab: Tab) {
+  const formatted = formatSql(tab.draft.sql, tab.language)
+  if (formatted !== tab.draft.sql) tab.draft.sql = formatted
 }
 
 function addTab(version?: FlinkVersionView, scratch = false) {
@@ -495,6 +505,10 @@ function field(value: unknown) {
                 <el-option v-for="language in languages" :key="language" :label="language" :value="language" />
               </el-select>
               <span v-else class="editor-mode">SQL · {{ tab.draft.mode === 'BATCH' ? '批处理' : '流式' }}</span>
+              <DkButton v-if="tab.language === 'SQL'" :disabled="!!tab.busy || !tab.draft.sql.trim()"
+                :title="$t('sql.formatTip')" @click="formatCurrent(tab)">
+                <template #icon><MagicStick /></template>{{ $t('sql.format') }}
+              </DkButton>
               <DkButton v-if="!tab.scratch" :disabled="!!tab.busy || !tab.draft.sql.trim()"
                 :loading="tab.busy === 'validate'" @click="debug(tab, false)">
                 <template #icon><CircleCheck /></template>调试校验

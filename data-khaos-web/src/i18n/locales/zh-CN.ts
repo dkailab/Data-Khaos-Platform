@@ -218,4 +218,8 @@ export default {
     noMetrics: '暂无登记口径',
     history: '我的问数记录',
   },
+  sql: {
+    format: '格式化',
+    formatTip: '一键格式化 SQL（失败保持原样）',
+  },
 }
