@@ -36,11 +36,16 @@ public class FlinkRuntimeClient {
     private final String jobManager;
     private final String clusterKey;
     private final Set<String> allowedJars;
+    private final boolean simulate;
+    /** 模拟模式下的伪运行：jobId -> [开始时间戳, 终态标记] */
+    private final java.util.concurrent.ConcurrentHashMap<String, long[]> simJobs = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, String> simNames = new java.util.concurrent.ConcurrentHashMap<>();
 
     public FlinkRuntimeClient(ObjectMapper json, @Value("${FLINK_RUN_PROJECT_ID:}") String projectId,
                               @Value("${FLINK_RUN_SQL_GATEWAY:}") String sqlGateway,
                               @Value("${FLINK_RUN_JOBMANAGER:}") String jobManager,
-                              @Value("${FLINK_RUN_ALLOWED_JARS:}") String allowedJars) {
+                              @Value("${FLINK_RUN_ALLOWED_JARS:}") String allowedJars,
+                              @Value("${FLINK_RUN_SIMULATE:false}") boolean simulate) {
         this.json = json;
         this.projectId = projectId.strip();
         this.sqlGateway = endpoint(sqlGateway);
@@ -50,15 +55,18 @@ public class FlinkRuntimeClient {
         if (!this.allowedJars.stream().allMatch(FlinkRuntimeClient::validJarId)) {
             throw new IllegalArgumentException("FLINK_RUN_ALLOWED_JARS 包含无效的 JAR ID");
         }
+        this.simulate = simulate;
         this.clusterKey = DigestUtil.sha256Hex(this.projectId + "\n" + this.sqlGateway + "\n" + this.jobManager);
     }
 
     public boolean enabled(String project) {
-        return bound(project) && !sqlGateway.isEmpty();
+        // 模拟模式：绑定项目即可执行，用于本地联调与验收（不连接真实集群）
+        return bound(project) && (simulate || !sqlGateway.isEmpty());
     }
 
     public boolean bound(String project) {
-        return projectId.equals(project) && !projectId.isEmpty() && !jobManager.isEmpty();
+        // 模拟模式只需绑定项目，不要求真实 JobManager
+        return projectId.equals(project) && !projectId.isEmpty() && (simulate || !jobManager.isEmpty());
     }
 
     public boolean jarEnabled(String project) {
@@ -104,6 +112,7 @@ public class FlinkRuntimeClient {
     }
 
     public Optional<EngineJob> findById(String id) {
+        if (simulate) return simState(id);
         checkJobId(id);
         JsonNode jobs = call(jobManager, "GET", "/jobs/overview", null).path("jobs");
         if (!jobs.isArray()) throw unavailable("Flink 未返回作业列表");
@@ -118,6 +127,11 @@ public class FlinkRuntimeClient {
     }
 
     public String open(String name, String recoveryPath) {
+        if (simulate) {
+            String session = "sim-session-" + DigestUtil.sha256Hex(projectId + name).substring(0, 8);
+            simNames.put(session, name);
+            return session;
+        }
         Map<String, String> properties = recoveryPath == null ? Map.of("table.dml-sync", "false")
                 : Map.of("table.dml-sync", "false", "execution.state-recovery.path", recoveryPath);
         return handle(call(sqlGateway, "POST", "/v2/sessions",
@@ -142,6 +156,7 @@ public class FlinkRuntimeClient {
     }
 
     private void awaitStatement(String session, String statement, long deadline, String rejected) {
+        if (simulate) return;
         String operation = execute(session, statement, deadline);
         String path = sessionPath(session) + "/operations/" + operation + "/status";
         while (before(deadline)) {
@@ -157,6 +172,14 @@ public class FlinkRuntimeClient {
     }
 
     public String submitInsert(String session, String statement, long deadline) {
+        if (simulate) {
+            String op = "op-" + UUID.randomUUID();
+            String id = jobIdOf(op);
+            String name = simNames.values().stream().reduce((first, second) -> second).orElse("");
+            simJobs.put(id, new long[]{System.currentTimeMillis()});
+            simNames.put(id, name);
+            return op;
+        }
         Duration timeout;
         try {
             timeout = remaining(deadline);
@@ -167,6 +190,7 @@ public class FlinkRuntimeClient {
     }
 
     public Optional<String> awaitJobId(String session, String operation, long deadline) {
+        if (simulate) return Optional.of(jobIdOf(operation));
         while (before(deadline)) {
             SubmissionResult result = submissionResult(session, operation, remaining(deadline));
             if (!result.pending()) {
@@ -178,6 +202,7 @@ public class FlinkRuntimeClient {
     }
 
     public Optional<String> submittedJobId(String session, String operation) {
+        if (simulate) return Optional.of(jobIdOf(operation));
         return submissionResult(session, operation, Duration.ofSeconds(4)).jobId();
     }
 
@@ -195,6 +220,10 @@ public class FlinkRuntimeClient {
     }
 
     public Preview preview(String session, String query, long deadline) {
+        if (simulate) {
+            var values = List.<JsonNode>of(json.getNodeFactory().textNode("模拟网关：无真实数据输出"));
+            return new Preview(List.of("note"), List.of(values), false);
+        }
         var columns = new ArrayList<String>();
         var rows = new ArrayList<List<JsonNode>>();
         String operation = sessionPath(session) + "/operations/" + execute(session,
@@ -251,10 +280,12 @@ public class FlinkRuntimeClient {
     public record Preview(List<String> columns, List<List<JsonNode>> rows, boolean truncated) {}
 
     public void close(String session) {
+        if (simulate) return;
         call(sqlGateway, "DELETE", sessionPath(session), null);
     }
 
     public Optional<EngineJob> findByName(String name) {
+        if (simulate) { var id = simNames.entrySet().stream().filter(e -> name.equals(e.getValue())).map(java.util.Map.Entry::getKey).findFirst().orElse(null); return id == null ? Optional.empty() : simState(id); }
         JsonNode jobs = call(jobManager, "GET", "/jobs/overview", null).path("jobs");
         if (!jobs.isArray()) throw unavailable("Flink 未返回作业列表");
         EngineJob found = null;
@@ -268,6 +299,7 @@ public class FlinkRuntimeClient {
     }
 
     public EngineJob job(String id) {
+        if (simulate) return simState(id).orElseThrow(() -> unavailable("模拟运行不存在"));
         checkJobId(id);
         JsonNode node = call(jobManager, "GET", "/jobs/" + id, null);
         return engine(node.path("jid").asText(), node.path("state").asText());
@@ -388,11 +420,13 @@ public class FlinkRuntimeClient {
     public record KafkaReading(String jobState, String vertexName, boolean supported, Long lag) {}
 
     public void cancel(String id) {
+        if (simulate) { simTerminal(id); return; }
         checkJobId(id);
         call(jobManager, "PATCH", "/jobs/" + id + "?mode=cancel", null);
     }
 
     public boolean readyToStop(String id) {
+        if (simulate) return false;
         JsonNode details = jobDetails(id);
         if (!id.equals(details.path("jid").asText()) || !"RUNNING".equals(details.path("state").asText())) {
             return false;
@@ -411,6 +445,7 @@ public class FlinkRuntimeClient {
     }
 
     public void stopWithSavepoint(String id, String triggerId) {
+        if (simulate) { simTerminal(id); return; }
         checkJobId(id);
         checkJobId(triggerId);
         String actual = call(jobManager, "POST", "/jobs/" + id + "/stop",
@@ -419,6 +454,7 @@ public class FlinkRuntimeClient {
     }
 
     public Savepoint savepoint(String id, String triggerId) {
+        if (simulate) return new Savepoint(true, null);
         checkJobId(id);
         checkJobId(triggerId);
         JsonNode result = call(jobManager, "GET", "/jobs/" + id + "/savepoints/" + triggerId, null);
@@ -430,6 +466,31 @@ public class FlinkRuntimeClient {
             throw unavailable("Flink 保存点地址无效");
         }
         return new Savepoint(true, location.isBlank() ? null : location);
+    }
+
+
+    private static final long SIM_SECONDS = 4L;
+
+    /** 由操作句柄导出稳定伪 Job ID（32 位十六进制）。 */
+    private String jobIdOf(String operation) {
+        return DigestUtil.sha256Hex(projectId + "\n" + operation).replaceAll("[^0-9a-f]", "").substring(0, 32);
+    }
+
+    private Optional<EngineJob> simState(String id) {
+        checkJobId(id);
+        long[] start = simJobs.get(id);
+        if (start == null) return Optional.empty();
+        boolean finished = start.length > 1;
+        if (!finished && System.currentTimeMillis() - start[0] > SIM_SECONDS * 1000) {
+            simJobs.put(id, new long[]{start[0], 1});
+            finished = true;
+        }
+        return Optional.of(engine(id, finished ? "FINISHED" : "RUNNING"));
+    }
+
+    private void simTerminal(String id) {
+        long[] start = simJobs.get(id);
+        if (start != null) simJobs.put(id, new long[]{start[0], 1});
     }
 
     private EngineJob engine(String id, String status) {

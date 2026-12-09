@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, toRef, watch } from 'vue'
+import { Edit, Clock, VideoPlay } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import DkButton from '@/paas-ui/DkButton.vue'
 import DkPageHeader from '@/paas-ui/DkPageHeader.vue'
@@ -281,11 +282,25 @@ function time(value: string) {
         </el-table-column>
         <el-table-column label="当前版本" width="90"><template #default="{ row }">v{{ row.currentVersion }}</template></el-table-column>
         <el-table-column label="更新时间" width="165"><template #default="{ row }">{{ time(row.updateTime) }}</template></el-table-column>
-        <el-table-column label="操作" :width="kind === 'FUNCTION' ? 135 : 205">
+        <el-table-column label="操作" width="128" align="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openEditor(row)">编辑</el-button>
-            <el-button link type="primary" @click="openHistory(row)">历史版本</el-button>
-            <el-button v-if="kind !== 'FUNCTION'" link type="primary" @click="runningAsset = row">查看运行</el-button>
+            <div class="asset-actions">
+              <el-tooltip content="编辑" placement="top" :show-after="300">
+                <DkButton variant="quiet" size="small" aria-label="编辑" @click="openEditor(row)">
+                  <template #icon><Edit /></template>
+                </DkButton>
+              </el-tooltip>
+              <el-tooltip content="历史版本" placement="top" :show-after="300">
+                <DkButton variant="quiet" size="small" aria-label="历史版本" @click="openHistory(row)">
+                  <template #icon><Clock /></template>
+                </DkButton>
+              </el-tooltip>
+              <el-tooltip v-if="kind !== 'FUNCTION'" content="查看运行" placement="top" :show-after="300">
+                <DkButton variant="quiet" size="small" aria-label="查看运行" @click="runningAsset = row">
+                  <template #icon><VideoPlay /></template>
+                </DkButton>
+              </el-tooltip>
+            </div>
           </template>
         </el-table-column>
       </el-table>

@@ -92,7 +92,7 @@ class FlinkSqlDeliveryTest {
     void rejectsInvalidInsertBeforeDispatchAndAllowsCorrectedVersion() {
         var inserts = new AtomicInteger();
         var closed = new AtomicInteger();
-        var runtime = new FlinkRuntimeClient(json, PROJECT, "http://localhost:8083", "http://localhost:8081", "") {
+        var runtime = new FlinkRuntimeClient(json, PROJECT, "http://localhost:8083", "http://localhost:8081", "", false) {
             @Override public String open(String name, String recovery) { return "session"; }
             @Override public void awaitSetup(String session, String statement, long deadline) { }
             @Override public void awaitInsertPlan(String session, String insert, long deadline) {
@@ -146,7 +146,7 @@ class FlinkSqlDeliveryTest {
         var overviewReads = new AtomicInteger();
         var jobReads = new AtomicInteger();
         var closed = new AtomicInteger();
-        var runtime = new FlinkRuntimeClient(json, PROJECT, "http://localhost:8083", "http://localhost:8081", "") {
+        var runtime = new FlinkRuntimeClient(json, PROJECT, "http://localhost:8083", "http://localhost:8081", "", false) {
             @Override public String open(String name, String recovery) { return gatewaySession; }
             @Override public void awaitSetup(String session, String statement, long deadline) { }
             @Override public void awaitInsertPlan(String session, String insert, long deadline) { }
@@ -208,7 +208,7 @@ class FlinkSqlDeliveryTest {
     @EnabledIfEnvironmentVariable(named = "DK_FLINK_SQL_GATEWAY", matches = "https?://.+")
     void realFlinkValidatesStartsStopsAndRestoresFromSavepoint() throws Exception {
         var runtime = new FlinkRuntimeClient(json, PROJECT, System.getenv("DK_FLINK_SQL_GATEWAY"),
-                System.getenv("DK_FLINK_JOBMANAGER"), "");
+                System.getenv("DK_FLINK_JOBMANAGER"), "", false);
         var service = service(runtime);
         var asset = studio.create(PROJECT, FlinkAsset.Kind.JOB, "orders", "Orders", "Initial", definition(INVALID_SQL));
         String id = asset.assetId();
