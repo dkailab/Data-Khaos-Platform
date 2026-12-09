@@ -9,6 +9,7 @@
 #   scripts/paas-up.sh --with-demo           # 额外装载演示项目组、订单数据与看板
 #   scripts/paas-up.sh --with-visual         # 同时启动 BI 服务（visual）
 #   scripts/paas-up.sh --with-chat            # 同时启动只读问数服务（BIChat）
+#   scripts/paas-up.sh --with-gov             # 同时启动跨域治理服务
 #   scripts/paas-up.sh --with-edge             # 额外启动边缘代理（自定义域名/前缀，默认 /ask）
 #   scripts/paas-up.sh --with-realtime       # 同时启动 Hive + 单节点 HDFS
 #   scripts/paas-up.sh --upgrade             # 存量卷升级（执行 upgrade 阶段迁移）
@@ -28,6 +29,7 @@ COMPOSE_FILE="$ROOT/docker/docker-compose.yml"
 WITH_DEMO=0
 WITH_VISUAL=0
 WITH_CHAT=0
+WITH_GOV=0
 WITH_EDGE=0
 WITH_REALTIME=0
 DO_BUILD=1
@@ -42,6 +44,7 @@ while [ $# -gt 0 ]; do
     --with-demo)     WITH_DEMO=1; shift ;;
     --with-visual)   WITH_VISUAL=1; shift ;;
     --with-chat)     WITH_CHAT=1; shift ;;
+    --with-gov)       WITH_GOV=1; shift ;;
     --with-edge)       WITH_EDGE=1; shift ;;
     --with-realtime) WITH_REALTIME=1; shift ;;
     --upgrade)       DO_UPGRADE=1; shift ;;
@@ -77,11 +80,15 @@ fi
 if [ "$WITH_CHAT" = 1 ]; then
   PAAS_MODULES="$PAAS_MODULES,data-khaos-chat"
 fi
+if [ "$WITH_GOV" = 1 ]; then
+  PAAS_MODULES="$PAAS_MODULES,data-khaos-gov"
+fi
 export MVN_MODULES="${MVN_MODULES:-$PAAS_MODULES}"
 
 PROFILES=()
 if [ "$WITH_VISUAL" = 1 ]; then PROFILES+=(--profile visual); fi
 if [ "$WITH_CHAT" = 1 ]; then PROFILES+=(--profile chat); fi
+if [ "$WITH_GOV" = 1 ]; then PROFILES+=(--profile gov); fi
 if [ "$WITH_EDGE" = 1 ]; then PROFILES+=(--profile edge); fi
 if [ "$WITH_REALTIME" = 1 ]; then PROFILES+=(--profile realtime); fi
 

@@ -274,6 +274,20 @@ services:
       PAAS_GATEWAY_URL: ${PAAS_GATEWAY_URL:-http://data-khaos-gateway}
       PAAS_QUERY_PATH: ${PAAS_QUERY_PATH:-/api/query/execute}
 
+  # ---------- 跨域治理 ----------
+  gov:
+    <<: *app-common
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      args:
+        MODULE: data-khaos-gov
+        MVN_MODULES: ${MVN_MODULES:-}
+    container_name: dk-gov
+    profiles: ["gov"]
+    ports:
+      - "${GOV_PORT:-8094}:8091"
+
   # ---------- 只读问数（BIChat）----------
   chat:
     <<: *app-common

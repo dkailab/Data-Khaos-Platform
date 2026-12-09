@@ -87,6 +87,9 @@ if [ "$RUNTIME" = 1 ] && [ "$QUICK" = 0 ]; then
   ADMIN_PASS="${DK_PASSWORD:-admin123}" run_script verify-permission 300 bash scripts/verify-bichat-permission.sh
 fi
 
+section "3.5/5 跨域治理"
+run_script verify-cross-domain 300 bash scripts/verify-cross-domain.sh
+
 section "4/5 GOV/SQL/RT"
 ADMIN_PASS="${DK_PASSWORD:-admin123}" run_script verify-impact 240 bash scripts/verify-impact-analysis.sh
 run_script verify-sql01 240 bash scripts/verify-query-job-ownership.sh
