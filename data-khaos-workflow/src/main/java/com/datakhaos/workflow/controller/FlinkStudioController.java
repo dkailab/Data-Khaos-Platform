@@ -8,6 +8,7 @@ import com.datakhaos.workflow.flink.FlinkDefinition;
 import com.datakhaos.workflow.flink.FlinkRuntimeClient.Preview;
 import com.datakhaos.workflow.flink.FlinkVersionView;
 import com.datakhaos.workflow.flink.FlinkVersionView.Revision;
+import com.datakhaos.workflow.entity.FlinkDeployment;
 import com.datakhaos.workflow.service.FlinkStudioService;
 import com.datakhaos.workflow.service.FlinkDeploymentService;
 import jakarta.servlet.http.HttpServletResponse;
@@ -51,7 +52,16 @@ public class FlinkStudioController {
                                          @RequestParam(required = false) FlinkDefinition.Mode mode,
                                          @RequestParam(defaultValue = "1") long current,
                                          @RequestParam(defaultValue = "15") long size) {
-        return R.ok(studio.page(projectId, kind, keyword, mode, current, size));
+        PageResult<FlinkAsset> page = studio.page(projectId, kind, keyword, mode, current, size);
+        var recent = runs.recentRuns(page.getRecords().stream().map(FlinkAsset::getId).toList());
+        page.getRecords().forEach(asset -> {
+            FlinkDeployment run = recent.get(asset.getId());
+            if (run != null) {
+                asset.setRunState(run.getState() == null ? null : run.getState().name());
+                asset.setEngineJobId(run.getEngineJobId());
+            }
+        });
+        return R.ok(page);
     }
 
     @PostMapping

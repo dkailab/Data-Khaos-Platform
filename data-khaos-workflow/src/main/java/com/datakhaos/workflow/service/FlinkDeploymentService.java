@@ -113,6 +113,15 @@ public class FlinkDeploymentService {
         return runtime.enabled(project);
     }
 
+    /** 各资产最近一次运行（列表页展示状态）。 */
+    public java.util.Map<String, FlinkDeployment> recentRuns(java.util.Collection<String> assetIds) {
+        if (assetIds == null || assetIds.isEmpty()) return java.util.Map.of();
+        java.util.List<FlinkDeployment> rows = runs.recentStates(assetIds);
+        java.util.Map<String, FlinkDeployment> result = new java.util.LinkedHashMap<>();
+        for (FlinkDeployment row : rows) result.put(row.getAssetId(), row);
+        return result;
+    }
+
     private void validateScript(FlinkRunSql script) {
         String session = null;
         long deadline = System.nanoTime() + PREPARE_BUDGET.toNanos();

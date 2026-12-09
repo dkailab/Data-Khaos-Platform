@@ -14,6 +14,8 @@ export interface FlinkAsset {
   currentVersion: number
   currentMode?: FlinkMode
   functionType?: FlinkFunctionType | null
+  runState?: string | null
+  engineJobId?: string | null
   updateTime: string
 }
 

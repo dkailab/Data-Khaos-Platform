@@ -1,4 +1,18 @@
 <script setup lang="ts">
+
+function runTag(state: string): { type: 'success' | 'danger' | 'warning' | 'info'; text: string } {
+  const map: Record<string, { type: any; text: string }> = {
+    RUNNING: { type: 'success', text: '运行中' },
+    FINISHED: { type: 'info', text: '已完成' },
+    FAILED: { type: 'danger', text: '失败' },
+    CANCELED: { type: 'warning', text: '已取消' },
+  }
+  return map[state] ?? { type: 'info', text: state }
+}
+
+function shortJob(id: string): string {
+  return id.length > 14 ? `…${id.slice(-12)}` : id
+}
 import { computed, reactive, ref, toRef, watch } from 'vue'
 import { Edit, Clock, VideoPlay } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -277,12 +291,26 @@ function time(value: string) {
         <el-table-column v-if="kind !== 'FUNCTION'" label="运行模式" width="85">
           <template #default="{ row }">{{ row.currentMode === 'BATCH' ? '批处理' : '流式' }}</template>
         </el-table-column>
+        <el-table-column v-if="kind !== 'FUNCTION'" label="最近运行" width="110">
+          <template #default="{ row }">
+            <el-tag v-if="row.runState" size="small" :type="runTag(row.runState).type" effect="light">
+              {{ runTag(row.runState).text }}
+            </el-tag>
+            <span v-else class="muted">未运行</span>
+          </template>
+        </el-table-column>
+        <el-table-column v-if="kind !== 'FUNCTION'" label="引擎作业" min-width="120">
+          <template #default="{ row }">
+            <span v-if="row.engineJobId" class="mono" :title="row.engineJobId">{{ shortJob(row.engineJobId) }}</span>
+            <span v-else class="muted">—</span>
+          </template>
+        </el-table-column>
         <el-table-column v-if="kind === 'FUNCTION'" label="函数类型" width="110">
           <template #default="{ row }">{{ row.functionType || '待分类' }}</template>
         </el-table-column>
         <el-table-column label="当前版本" width="90"><template #default="{ row }">v{{ row.currentVersion }}</template></el-table-column>
         <el-table-column label="更新时间" width="165"><template #default="{ row }">{{ time(row.updateTime) }}</template></el-table-column>
-        <el-table-column label="操作" width="128" align="right">
+        <el-table-column label="操作" width="140" align="right">
           <template #default="{ row }">
             <div class="asset-actions">
               <el-tooltip content="编辑" placement="top" :show-after="300">
@@ -428,6 +456,15 @@ function time(value: string) {
 .flink-studio { display: grid; gap: var(--dk-space-4); min-width: 0; }
 .asset-tools, .asset-actions, .asset-search, .dependency {
   display: flex; align-items: center; flex-wrap: wrap; gap: var(--dk-space-2);
+}
+
+/* 操作列：单行紧凑图标按钮 */
+.asset-actions { flex-wrap: nowrap !important; justify-content: flex-end; white-space: nowrap; }
+.asset-actions button {
+  width: 28px !important;
+  height: 28px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
 }
 .asset-tools { justify-content: space-between; margin-bottom: var(--dk-space-3); }
 .asset-search .el-input { width: min(210px, 58vw); }

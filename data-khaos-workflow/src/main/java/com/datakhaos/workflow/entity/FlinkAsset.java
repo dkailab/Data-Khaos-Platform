@@ -22,6 +22,12 @@ public class FlinkAsset extends BaseEntity {
     private Mode currentMode;
     @TableField(exist = false)
     private FunctionType functionType;
+    /** 最近一次运行状态（列表展示用） */
+    @TableField(exist = false)
+    private String runState;
+    /** 最近一次运行的引擎 Job ID（截断展示） */
+    @TableField(exist = false)
+    private String engineJobId;
     private LocalDateTime updateTime;
 
     public enum Kind { JOB, FUNCTION, JAR_JOB }
