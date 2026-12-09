@@ -429,7 +429,9 @@ async function debug(tab: Tab, selection: boolean) {
       tab.message = `返回 ${tab.result.rows.length} 行${tab.result.truncated ? '，已截断' : ''}`
     } else {
       const result = await validateFlinkDraft(props.project, definition(tab))
-      tab.message = `草稿校验通过，已验证 ${result.statementCount} 条语句及执行计划。`
+      tab.message = result.runtimeChecked === false
+        ? `本地语法校验通过（${result.statementCount} 条语句）；当前项目未绑定 Flink SQL Gateway，执行计划与运行校验需在绑定后进行。`
+        : `草稿校验通过，已验证 ${result.statementCount} 条语句及执行计划。`
     }
   } catch (e) {
     tab.error = errorText(e, '调试失败')

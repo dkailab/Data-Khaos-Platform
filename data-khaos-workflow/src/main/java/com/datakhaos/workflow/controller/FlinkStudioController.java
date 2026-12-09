@@ -32,7 +32,7 @@ public class FlinkStudioController {
 
     @PostMapping("/debug/validate")
     public R<DraftValidation> validateDraft(@PathVariable String projectId, @RequestBody FlinkDefinition draft) {
-        return R.ok(new DraftValidation(runs.validateDraft(projectId, draft)));
+        return R.ok(new DraftValidation(runs.validateDraft(projectId, draft), runs.runtimeEnabled(projectId)));
     }
 
     @PostMapping("/debug/selection")
@@ -43,7 +43,7 @@ public class FlinkStudioController {
     }
 
     public record SelectionRequest(String sql) {}
-    public record DraftValidation(int statementCount) {}
+    public record DraftValidation(int statementCount, boolean runtimeChecked) {}
 
     @GetMapping
     public R<PageResult<FlinkAsset>> page(@PathVariable String projectId, @RequestParam Kind kind,

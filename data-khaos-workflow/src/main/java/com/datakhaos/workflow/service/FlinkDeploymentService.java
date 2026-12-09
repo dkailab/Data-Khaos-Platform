@@ -94,12 +94,23 @@ public class FlinkDeploymentService {
         return new SqlValidation(version, job.definition().mode().name(), script.setup().size() + 1);
     }
 
+    /**
+     * 调试校验：语法与结构检查不依赖网关（本地解析即可）；
+     * 已绑定 Flink SQL Gateway 时追加一次真实 prepare，覆盖更严格的运行时语义。
+     */
     public int validateDraft(String project, FlinkDefinition definition) {
         authorize(project, DEVELOP);
-        requireSqlGateway(project);
         FlinkRunSql script = FlinkRunSql.parse(studio.renderDraftSql(project, definition));
+        if (!runtime.enabled(project)) {
+            return script.setup().size() + 1;
+        }
         validateScript(script);
         return script.setup().size() + 1;
+    }
+
+    /** 当前项目是否绑定可用的 Flink SQL Gateway（未绑定时仅本地语法校验）。 */
+    public boolean runtimeEnabled(String project) {
+        return runtime.enabled(project);
     }
 
     private void validateScript(FlinkRunSql script) {

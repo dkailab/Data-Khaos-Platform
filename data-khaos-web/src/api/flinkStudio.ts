@@ -157,7 +157,7 @@ export interface SqlSelectionPreview {
 }
 
 export function validateFlinkDraft(project: string, definition: FlinkDefinition) {
-  return post<{ statementCount: number }>(`${base(project)}/debug/validate`, definition)
+  return post<{ statementCount: number; runtimeChecked?: boolean }>(`${base(project)}/debug/validate`, definition)
 }
 
 export function previewFlinkSelection(project: string, sql: string) {
