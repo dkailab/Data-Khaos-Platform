@@ -18,7 +18,8 @@ const loading = ref(false)
 const error = ref('')
 const size = 12
 let generation = 0
-const editor = computed(() => kind.value === 'JOB' ? '/jobs/flink/sql' : '/jobs/flink/jar')
+// 与左侧导航一致：SQL -> 实时 SQL 作业，程序 -> 实时程序作业
+const editor = computed(() => kind.value === 'JOB' ? '/jobs/realtime/sql' : '/jobs/realtime/jar')
 
 async function load() {
   const request = ++generation

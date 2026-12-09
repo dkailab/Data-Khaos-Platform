@@ -311,10 +311,9 @@ const routes: RouteRecordRaw[] = [
             meta: { title: '批处理 SQL 作业' }, props: { kind: 'JOB', fixedMode: 'BATCH' } },
           { path: 'offline/jar', name: 'JobBatchProgram', component: () => import('@/views/workflow/flink/FlinkStudio.vue'),
             meta: { title: '批处理程序作业' }, props: { kind: 'JAR_JOB', fixedMode: 'BATCH' } },
-          { path: 'flink/sql', name: 'FlinkStudio', component: () => import('@/views/workflow/flink/FlinkStudio.vue'),
-            meta: { title: 'SQL 作业' }, props: { kind: 'JOB' } },
-          { path: 'flink/jar', name: 'RealtimeJar', component: () => import('@/views/workflow/flink/FlinkStudio.vue'),
-            meta: { title: '程序作业' }, props: { kind: 'JAR_JOB' } },
+          // 旧的“SQL 作业 / 程序作业”合并入口：统一重定向到实时（流式）视图，避免与专用列表重复
+          { path: 'flink/sql', redirect: to => ({ path: '/jobs/realtime/sql', query: to.query, hash: to.hash }) },
+          { path: 'flink/jar', redirect: to => ({ path: '/jobs/realtime/jar', query: to.query, hash: to.hash }) },
           { path: 'functions', alias: 'flink/functions', name: 'RealtimeFunctions', component: () => import('@/views/workflow/flink/FlinkStudio.vue'),
             meta: { title: '函数库' }, props: { kind: 'FUNCTION' } },
           { path: 'offline', name: 'JobOffline', component: () => import('@/views/workflow/OfflineDevelopment.vue'),
