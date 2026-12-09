@@ -242,6 +242,7 @@ bash scripts/test-fast.sh data-khaos-query,data-khaos-visual
 | API-02 实时 ADS 契约（已产出/空/未产出） | `scripts/verify-warehouse-realtime.sh` | PASS |
 | GOV-01 离线血缘影响分析 | `scripts/verify-impact-analysis.sh` | 8/8 PASS |
 | SQL-01 查询任务归项目与身份 | `scripts/verify-query-job-ownership.sh` | 9/9 PASS |
+| IAM-01 工作流项目隔离 | `scripts/verify-project-isolation.sh` | 7/7 PASS |
 | BIChat 只读问数 | `scripts/verify-bichat.sh`、`verify-bichat-combos.sh`、`verify-bichat-permission.sh`、`verify-bichat-addresses.sh` | 19+12+2+4 全 PASS |
 | OPS-01 备份恢复/负载/告警 | `scripts/paas-backup.sh`、`paas-restore.sh`、`verify-ops-load.sh`、`verify-ops-alerts.sh`、`verify-biz-alarms.sh` | 9+7+6+6 项断言 PASS |
 | 订单看板端到端 | `scripts/verify-order-dashboard.sh` | 14/14 PASS |
