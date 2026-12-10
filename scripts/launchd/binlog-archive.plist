@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.datakhaos.binlog-archive</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__SCRIPT_PATH__/binlog-archive-watchdog.sh</string>
+    <string>--root</string>
+    <string>__ROOT_PATH__</string>
+  </array>
+  <key>StartInterval</key><integer>1800</integer>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>__LOG_DIR__/binlog-archive.out.log</string>
+  <key>StandardErrorPath</key><string>__LOG_DIR__/binlog-archive.err.log</string>
+</dict>
+</plist>

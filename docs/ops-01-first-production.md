@@ -86,7 +86,7 @@ scripts/verify-pitr.sh              # 端到端演练：基线->标记->重放->
 
 原理：整库逻辑备份时记录 `SHOW MASTER STATUS` 起始位点；之后 binlog 持续归档。恢复 = 基线灌入克隆 schema + 从起始位点重放到最近位点（`mysqlbinlog --rewrite-db` 做 schema 映射，非主库写入隔离到 `_chat/_bi` 克隆）。实测 **6/6 PASS**，源/克隆 `query_history` 行数一致（116/116），标记行仅通过 binlog 出现。
 
-依赖：宿主机 `mysql-client`（提供 mysqlbinlog），如 `brew install mysql-client`。RPO = 两次归档之间的间隔；当前为手动触发，未做定时归档。
+依赖：宿主机 `mysql-client`（提供 mysqlbinlog），如 `brew install mysql-client`。RPO = 两次归档之间的间隔。已提供 `scripts/binlog-archive-watchdog.sh`（超过 30 分钟或 500MB 即归档）与 macOS LaunchAgent 安装器 `scripts/install-binlog-plist.sh`（默认每 30 分钟检查；`--uninstall` 卸载）；容器路径/脚本副本放在 `~/Library/Application Support/DataKhaos/`，由 launchd 定时执行。
 
 ## 8. 已知边界
 
