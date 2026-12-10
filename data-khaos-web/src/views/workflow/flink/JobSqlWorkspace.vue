@@ -11,7 +11,7 @@ import JobSqlDiff from './JobSqlDiff.vue'
 import FlinkRunsPanel from './FlinkRunsPanel.vue'
 import {
   createFlinkAsset, exportFlinkSql, getFlinkLineage, getFlinkVersion, listFlinkAssets, listFlinkVersions,
-  previewFlinkSelection, refreshFlinkLineage, restoreFlinkVersion, saveFlinkAsset, submitFlinkRun,
+  listFlinkRuns, previewFlinkSelection, refreshFlinkLineage, restoreFlinkVersion, saveFlinkAsset, submitFlinkRun,
   validateFlinkDraft,
 } from '@/api/flinkStudio'
 import type {
@@ -460,12 +460,36 @@ async function execute(tab: Tab) {
     }
     const run = await submitFlinkRun(project, asset, version, tab.requestId)
     tab.requestId = undefined
-    tab.message = run.message || `已提交 v${version}，请在运行记录查看状态。`
+    tab.message = run.message || `已提交 v${version}，正在跟踪运行状态…`
+    await trackRun(tab, asset, version, run.id)
   } catch (e) {
     tab.error = errorText(e, '提交失败')
   } finally {
     tab.busy = ''
   }
+}
+
+/** 轮询本次运行直至终态，自动更新底部消息（模拟/真实网关都适用）。 */
+async function trackRun(tab: Tab, asset: string, version: number, runId: string) {
+  const terminal = new Set(['FINISHED', 'FAILED', 'CANCELED', 'SUCCESS'])
+  for (let i = 0; i < 60; i += 1) {
+    await new Promise(resolve => setTimeout(resolve, 4000))
+    if (!tabs.includes(tab)) return
+    try {
+      const page = await listFlinkRuns(props.project, asset, 1, 20)
+      const found = page.page?.records?.find((row: { id: string }) => row.id === runId)
+      if (!found) continue
+      if (terminal.has(found.state)) {
+        const labelMap: Record<string, string> = { FINISHED: '已完成', FAILED: '失败', CANCELED: '已取消', SUCCESS: '成功' }
+        tab.message = `v${version} 运行${labelMap[found.state] ?? found.state}（${found.engineState ?? '—'}）`
+        if (tab.bottom !== 'runs') tab.bottom = 'runs'
+        return
+      }
+    } catch {
+      // 单次查询失败忽略，下一轮继续
+    }
+  }
+  tab.message = `v${version} 已提交，仍在后台运行；可在「执行记录」查看进度。`
 }
 
 async function loadFunctions(keyword = '') {
