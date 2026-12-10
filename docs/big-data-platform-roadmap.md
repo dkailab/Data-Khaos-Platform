@@ -243,6 +243,8 @@ bash scripts/test-fast.sh data-khaos-query,data-khaos-visual
 | GOV-01 离线血缘影响分析 | `scripts/verify-impact-analysis.sh` | 8/8 PASS |
 | SQL-01 查询任务归项目与身份 | `scripts/verify-query-job-ownership.sh` | 9/9 PASS |
 | IAM-01 工作流项目隔离 | `scripts/verify-project-isolation.sh` | 7/7 PASS |
+| RT-03 DML/DDL 类型扩展 | `scripts/verify-flink-dml-types.sh` | 4/4 PASS |
+| RT-03 告警→站内通知 | `scripts/verify-flink-alert-notify.sh` | 4/4 PASS |
 | BIChat 只读问数 | `scripts/verify-bichat.sh`、`verify-bichat-combos.sh`、`verify-bichat-permission.sh`、`verify-bichat-addresses.sh` | 19+12+2+4 全 PASS |
 | OPS-01 备份恢复/负载/告警 | `scripts/paas-backup.sh`、`paas-restore.sh`、`verify-ops-load.sh`、`verify-ops-alerts.sh`、`verify-biz-alarms.sh` | 9+7+6+6 项断言 PASS |
 | 订单看板端到端 | `scripts/verify-order-dashboard.sh` | 14/14 PASS |

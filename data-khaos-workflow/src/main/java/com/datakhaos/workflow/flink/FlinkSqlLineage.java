@@ -26,7 +26,7 @@ public final class FlinkSqlLineage {
             "(?is)^CREATE\\s+(?:TEMPORARY\\s+)?TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?([`\"\\w.$-]+)");
     private static final Pattern CREATE_VIEW = Pattern.compile(
             "(?is)^CREATE\\s+(?:TEMPORARY\\s+)?VIEW\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?([`\"\\w.$-]+)\\s+AS\\s+(.+)$");
-    private static final Pattern INSERT = Pattern.compile("(?is)^INSERT\\s+INTO\\s+([`\"\\w.$-]+)");
+    private static final Pattern INSERT = Pattern.compile("(?is)^INSERT\\s+(?:INTO|OVERWRITE)\\s+([`\"\\w.$-]+)");
     private static final Pattern OPTION = Pattern.compile("'([^']+)'\\s*=\\s*'([^']*)'");
     private static final Pattern CTE = Pattern.compile("(?is)(?:\\bWITH|,)\\s*([`\"\\w$]+)\\s+AS\\s*\\(");
     private static final Pattern FROM = Pattern.compile("(?i)\\bFROM\\b");

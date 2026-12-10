@@ -7,6 +7,23 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class FlinkRunSqlTest {
     @Test
+    void acceptsBatchInsertOverwriteAsFinalStatement() {
+        var parsed = FlinkRunSql.parse("""
+                CREATE TEMPORARY TABLE region_sink (region STRING, gmv DECIMAL(14, 2))
+                WITH ('connector' = 'blackhole');
+                INSERT OVERWRITE region_sink SELECT region, SUM(gmv) FROM src GROUP BY region;
+                """);
+        assertTrue(parsed.insert().toUpperCase().startsWith("INSERT OVERWRITE"));
+        assertEquals(1, parsed.setup().size());
+    }
+
+    @Test
+    void rejectsDeleteAsFinalStatement() {
+        assertThrows(BusinessException.class,
+                () -> FlinkRunSql.parse("DELETE FROM region_sink WHERE biz_date < '2026-01-01';"));
+    }
+
+    @Test
     void preservesQuotedContentAndSplitsOnlyTopLevelSemicolons() {
         var parsed = FlinkRunSql.parse("""
                 -- seed; comment

@@ -14,12 +14,12 @@ public record FlinkRunSql(List<String> setup, String insert) {
     private static final Pattern TEMPORARY = Pattern.compile("(?is)^CREATE\\s+TEMPORARY\\s+(TABLE|VIEW|FUNCTION)\\s+.+$");
     private static final Pattern SETTING = Pattern.compile(
             "(?is)^SET\\s+'(execution\\.runtime-mode|parallelism\\.default|table\\.local-time-zone|execution\\.checkpointing\\.interval)'\\s*=\\s*'[^']+'$");
-    private static final Pattern INSERT = Pattern.compile("(?is)^INSERT\\s+INTO\\s+.+$");
+    private static final Pattern INSERT = Pattern.compile("(?is)^INSERT\\s+(?:INTO|OVERWRITE)\\s+.+$");
 
     public static FlinkRunSql parse(String script) {
         List<String> statements = split(script);
         if (statements.isEmpty() || statements.size() > 30 || !INSERT.matcher(statements.get(statements.size() - 1)).matches()) {
-            throw invalid("运行脚本最多 30 条语句，最后一条须为 INSERT INTO");
+            throw invalid("运行脚本最多 30 条语句，最后一条须为 INSERT INTO 或 INSERT OVERWRITE（批模式）");
         }
         List<String> setup = statements.subList(0, statements.size() - 1);
         validateSetup(setup);

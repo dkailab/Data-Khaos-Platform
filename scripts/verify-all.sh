@@ -93,6 +93,10 @@ run_script verify-cross-domain 300 bash scripts/verify-cross-domain.sh
 section "3.8/5 项目隔离（IAM-01）"
 run_script verify-project-isolation 300 bash scripts/verify-project-isolation.sh
 
+section "3.9/5 Flink DML 与告警通知"
+run_script verify-flink-dml-types 300 bash scripts/verify-flink-dml-types.sh
+run_script verify-flink-alert-notify 300 bash scripts/verify-flink-alert-notify.sh
+
 section "4/5 GOV/SQL/RT"
 ADMIN_PASS="${DK_PASSWORD:-admin123}" run_script verify-impact 240 bash scripts/verify-impact-analysis.sh
 run_script verify-sql01 240 bash scripts/verify-query-job-ownership.sh

@@ -50,6 +50,17 @@ class FlinkSqlLineageTest {
     }
 
     @Test
+    void parsesInsertOverwriteAsBatchSink() {
+        var result = FlinkSqlLineage.parse(DDL + """
+                INSERT OVERWRITE region_sink
+                SELECT region, SUM(amount) FROM orders_src GROUP BY region;
+                """);
+
+        assertEquals("region_sink", result.sink());
+        assertEquals(List.of("orders_src"), result.sources().stream().map(FlinkSqlLineage.Source::name).toList());
+    }
+
+    @Test
     void expandsViewToUnderlyingTables() {
         var result = FlinkSqlLineage.parse(DDL + """
                 CREATE TEMPORARY VIEW paid_orders AS
