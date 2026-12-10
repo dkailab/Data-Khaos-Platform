@@ -37,6 +37,18 @@ echo "== PaaS 备份 =="
 echo "   源: $DB @ $DK_MYSQL_CONTAINER"
 echo "   开始: $(date '+%F %T')  目标: $FILE"
 
+# 备份起始位点：PITR 从这个位置重放增量
+START_STATUS="$(dk_q 'SHOW MASTER STATUS' 2>/dev/null)"
+START_FILE="$(printf '%s' "$START_STATUS" | awk '{print $1}')"
+START_POS="$(printf '%s' "$START_STATUS" | awk '{print $2}')"
+cat > "${FILE}.binlog_start.txt" <<EOS
+binlog_file=$START_FILE
+binlog_position=$START_POS
+snapshot_at=$(date '+%F %T')
+schema=$DB
+EOS
+echo "   起始位点: ${START_FILE}:${START_POS}"
+
 dk_mysqldump "$DB" > "$FILE.tmp" || { rm -f "$FILE.tmp"; echo "备份失败" >&2; exit 1; }
 gzip -f "$FILE.tmp" && mv "$FILE.tmp.gz" "$FILE"
 

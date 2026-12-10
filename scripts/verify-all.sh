@@ -102,6 +102,9 @@ ADMIN_PASS="${DK_PASSWORD:-admin123}" run_script verify-impact 240 bash scripts/
 run_script verify-sql01 240 bash scripts/verify-query-job-ownership.sh
 run_script verify-flink-recovery 600 bash scripts/verify-flink-recovery.sh
 
+section "4.9/5 增量备份与 PITR"
+run_script verify-pitr 600 bash scripts/verify-pitr.sh
+
 section "5/5 OPS"
 ADMIN_PASS="${DK_PASSWORD:-admin123}" run_script verify-ops-alerts 400 bash scripts/verify-ops-alerts.sh
 if [ "$RUNTIME" = 1 ] && [ "$QUICK" = 0 ]; then

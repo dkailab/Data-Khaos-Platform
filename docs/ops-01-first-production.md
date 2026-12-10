@@ -76,7 +76,19 @@ scripts/verify-biz-alarms.sh   # 6 项：规则 -> 注入失败查询 -> 评估�
 
 边界：上游服务整体宕机不会写 `query_history`，这类故障由既有 `PlatformMonitorService`（服务健康）与脚本化告警（`verify-ops-alerts.sh`）覆盖；本引擎聚焦「服务在线但查询失败/变慢/数据过期」。
 
-## 7. 已知边界
+## 7. 增量备份与时间点恢复（PITR）
+
+```bash
+scripts/binlog-snapshot.sh          # 滚动并归档 binlog，记录位点
+scripts/pitr-restore.sh --base <paas-*.sql.gz> --binlog-dir backups/binlog/<ts>
+scripts/verify-pitr.sh              # 端到端演练：基线->标记->重放->断言
+```
+
+原理：整库逻辑备份时记录 `SHOW MASTER STATUS` 起始位点；之后 binlog 持续归档。恢复 = 基线灌入克隆 schema + 从起始位点重放到最近位点（`mysqlbinlog --rewrite-db` 做 schema 映射，非主库写入隔离到 `_chat/_bi` 克隆）。实测 **6/6 PASS**，源/克隆 `query_history` 行数一致（116/116），标记行仅通过 binlog 出现。
+
+依赖：宿主机 `mysql-client`（提供 mysqlbinlog），如 `brew install mysql-client`。RPO = 两次归档之间的间隔；当前为手动触发，未做定时归档。
+
+## 8. 已知边界
 
 - 未做真实 DolphinScheduler/Flink 集群容量测试；并发基线来自本机容器规格。
 - 常驻阈值已覆盖延迟/失败次数/新鲜度三类；上游整体宕机仍靠服务健康监控与脚本化告警，尚未合并为统一告警中心。
