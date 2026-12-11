@@ -224,6 +224,7 @@ bash scripts/test-fast.sh data-khaos-query,data-khaos-visual
 
   2026-12-07 OPS-01 首轮演练：整库备份 2–3s / 恢复 3–4s 且 9 项断言通过；两账号 20 路并发 p95≈470ms；停 `dk-query` 后问数返回 `UPSTREAM_ERROR`、恢复约 17–32s；新增常驻阈值引擎（延迟/失败率/新鲜度）与告警闭环脚本，6/6 PASS。[记录](ops-01-first-production.md)
 - **引擎生态与部署拆分**。有确定接入场景后再安排独立 Hive Metastore、Spark、Trino 或 Ranger 的兼容性验证。BI 独立部署在查询权限和消费契约验收后推进。见 [架构与边界](architecture.md#paas-与-bi-演进)。
+  2026-12-10 决定：本机无 Hive/Spark/Trino/Ranger 环境，该项**暂缓**；待提供引擎集群后按真实场景验收（湖仓 PoC 可先做设计与离线样例）。
 
 ## 大厂对标
 
