@@ -98,6 +98,7 @@ import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-rout
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, DataAnalysis, Download, Edit, FullScreen, Moon, Refresh, Sunny } from '@element-plus/icons-vue'
 import ChartRenderer from '@/components/chart/ChartRenderer.vue'
+import { queryDatasetChart } from '@/api/dataset'
 import {
   drillItem, executeItem, exportOrderDrill, getDashboard, isOrderDashboardItem, itemDrillRequest,
   listBoards, listDashboardItems, ORDER_DASHBOARD_DATE, ORDER_DASHBOARD_ID, type ItemDrillRequest,
@@ -164,7 +165,11 @@ const gridStyle = computed(() => ({
   backgroundImage: `linear-gradient(to right, rgba(0,0,0,0.04) 1px, transparent 1px), linear-gradient(to bottom, rgba(0,0,0,0.04) 1px, transparent 1px)`,
 }))
 
-const boardItems = computed(() => items.value.filter((i) => i.boardId === activeBoardId.value))
+const boardItems = computed(() => {
+  // 未使用分析板的看板直接平铺全部组件
+  if (boards.value.length === 0) return items.value
+  return items.value.filter((i) => i.boardId === activeBoardId.value)
+})
 const visibleBoardItems = computed(() => boardItems.value.filter((i) => i.visible !== 0))
 
 function getItemStyle(item: VisualDashboardItem) {
@@ -264,13 +269,33 @@ async function loadAll() {
 async function refreshItem(item: VisualDashboardItem) {
   const id = item.id
   const orderItem = isOrderDashboardItem(item)
-  if (!id || (!orderItem && (!item.datasourceId || !item.querySql))) return
+  const dc = parseDataConfig(item)
+  // 数据集聚合组件（图表工作台保存）无 SQL/数据源，走 dataset/query
+  if (!id || (dc?.mode !== 'DATASET' && !orderItem && (!item.datasourceId || !item.querySql))) return
   const request = Symbol(id)
   itemRequests[id] = request
   loadingItems[id] = true
   delete itemErrors[id]
   try {
-    const result = await executeItem(id, undefined, orderItem ? bizDate.value : undefined)
+    let result
+    if (dc?.mode === 'DATASET') {
+      // 图表工作台保存的组件：按 dataConfig 走数据集聚合查询
+      const res = await queryDatasetChart({
+        datasetId: String(dc.datasetId),
+        dimensions: dc.dimensions ?? [],
+        metrics: dc.metrics ?? [],
+        filters: dc.filters ?? [],
+        sorts: dc.sorts ?? [],
+        limit: Number(dc.limit ?? 50),
+      })
+      result = {
+        columns: res.result.columns,
+        rows: res.result.rows,
+        rowCount: res.result.rows.length,
+      }
+    } else {
+      result = await executeItem(id, undefined, orderItem ? bizDate.value : undefined)
+    }
     if (itemRequests[id] === request) results[id] = result
   } catch (error) {
     if (itemRequests[id] === request) {
@@ -279,6 +304,16 @@ async function refreshItem(item: VisualDashboardItem) {
     }
   } finally {
     if (itemRequests[id] === request) loadingItems[id] = false
+  }
+}
+
+function parseDataConfig(item: VisualDashboardItem): Record<string, any> | null {
+  if (!item.dataConfig) return null
+  try {
+    const parsed = JSON.parse(item.dataConfig)
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch {
+    return null
   }
 }
 

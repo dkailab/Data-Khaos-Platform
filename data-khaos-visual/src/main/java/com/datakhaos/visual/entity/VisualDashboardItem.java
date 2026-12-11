@@ -53,6 +53,27 @@ public class VisualDashboardItem extends BaseEntity {
     /** 高度 */
     private Integer height;
 
+    /** 数据配置（JSON）：图表工作台保存的数据集聚合请求 */
+    private String dataConfig;
+    /** 样式配置（JSON） */
+    private String styleConfig;
+    /** 层级 */
+    private Integer zIndex;
+    /** 背景色 */
+    private String bgColor;
+    /** 圆角 */
+    private Integer borderRadius;
+    /** 边框宽度 */
+    private Integer borderWidth;
+    /** 边框颜色 */
+    private String borderColor;
+    /** 锁定 */
+    private Integer locked;
+    /** 显示 */
+    private Integer visible;
+    /** 多页面ID */
+    private String pageId;
+
     @TableField(fill = FieldFill.INSERT_UPDATE)
     private LocalDateTime updateTime;
 }

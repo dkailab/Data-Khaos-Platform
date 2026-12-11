@@ -721,7 +721,11 @@ const filteredComponents = computed(() => {
   return CHART_TYPES.filter((c) => c.label.toLowerCase().includes(s) || c.type.toLowerCase().includes(s))
 })
 
-const boardItems = computed(() => items.value.filter((i) => i.boardId === activeBoardId.value))
+const boardItems = computed(() => {
+  // 未使用分析板的看板直接平铺全部组件
+  if (boards.value.length === 0) return items.value
+  return items.value.filter((i) => i.boardId === activeBoardId.value)
+})
 const reverseBoardItems = computed(() => [...boardItems.value].reverse())
 const visibleBoardItems = computed(() => boardItems.value.filter((i) => i.visible !== 0))
 

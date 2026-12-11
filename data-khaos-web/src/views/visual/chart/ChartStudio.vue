@@ -2,7 +2,7 @@
 import { computed, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
-import { createDashboard, pageDashboards, saveItem } from '@/api/visual'
+import { createBoard, createDashboard, listBoards, pageDashboards, saveItem } from '@/api/visual'
 import {
   listPublishedDatasets,
   queryDatasetChart,
@@ -119,6 +119,7 @@ async function saveToDashboard() {
     }
     const req = lastRequest.value ?? {}
     const dataConfig = JSON.stringify({
+      mode: 'DATASET',
       datasetId: selectedId.value,
       dimensions: req.dimensions,
       metrics: req.metrics,
@@ -126,9 +127,23 @@ async function saveToDashboard() {
       sorts: req.sorts,
       limit: req.limit,
     })
+    // 画布按分析板分区：确保目标看板存在一个分析板，并把组件挂上去
+    let boards: { id?: string }[] = []
+    try {
+      boards = (await listBoards(dashboardId)) as { id?: string }[]
+    } catch {
+      boards = []
+    }
+    let boardId = boards.find((b) => b.id)?.id ?? ''
+    if (!boardId) {
+      const created = await createBoard({ dashboardId, boardName: '默认分析板', sortOrder: 0 } as any)
+      boardId = created as unknown as string
+    }
+
     await saveItem({
       id: crypto.randomUUID(),
       dashboardId,
+      boardId,
       title: `${dataset.value?.name ?? ''} · ${metrics.value.map((m) => m.fieldCode).join('/')}`,
       chartType: chartType.value,
       dataConfig,

@@ -33,6 +33,7 @@
 - RT-03 剩余项本地复验通过：`examples/realtime-orders/verify.py --multi-table`（双表路由/加列兼容/破坏性删列阻断/检查点恢复）全绿；引擎生态兼容因本机无环境暂缓。
 - 新增「图表工作台」页面（指标维度市场）：已发布数据集 → 勾选维度/指标/筛选/排序 → 生成 SQL 并预览（表格/柱/线/饼），支持导出 CSV；菜单与验收脚本同步。
 - 图表工作台支持「保存为看板组件」（新建/选择看板，dataConfig 持久化）；dashboard item 改为 upsert，重复保存不产生副本。
+- 画布渲染闭环：实体补齐 data_config/style_config/z_index/visible 等字段；DashboardView/DashboardEditor 支持无分析板看板平铺、数据集聚合组件按 dataConfig 执行并在画布用 ECharts 渲染（截图 docs/assets/bi-02/chart-render-dashboard.png）。
 - SQL 作业列表补充「最近运行」状态标签与「引擎作业」列（来自最近一次部署），操作列压缩为 28px 单行图标按钮，不再折行。
 - 新增模拟运行模式（FLINK_RUN_SIMULATE=true，绑定项目即可）：执行选中/全部可完整走 SUBMITTED→RUNNING→FINISHED；作业列表操作改为单行图标按钮。
 - 作业工作台操作拆分：保存（快速草稿）/提交版本（完整校验）/版本历史/执行记录，设置面板新增参数配置并随版本持久化。
