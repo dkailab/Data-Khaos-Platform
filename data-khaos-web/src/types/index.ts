@@ -890,6 +890,12 @@ export interface VisualDashboard {
   /** 当前版本号 */
   version?: number
   createBy?: string
+  projectId?: string
+  adminName?: string
+  projectName?: string
+  lastEditor?: string
+  collaborators?: string[]
+  collaboratorCount?: number
   createTime?: string
   updateTime?: string
 }

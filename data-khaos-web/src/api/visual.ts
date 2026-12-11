@@ -17,6 +17,18 @@ export function pageDashboards(params: Record<string, any>) {
   return get<PageResult<VisualDashboard>>('/visual/dashboard/page', params)
 }
 
+/** 看板协作成员 */
+export interface DashboardCollaborator { id: string; dashboardId: string; userId: string; username?: string; role?: string }
+export function listCollaborators(dashboardId: string) {
+  return get<DashboardCollaborator[]>(`/visual/dashboard/${dashboardId}/collaborators`)
+}
+export function addCollaborator(dashboardId: string, username: string, role: 'EDITOR' | 'VIEWER') {
+  return post<DashboardCollaborator>(`/visual/dashboard/${dashboardId}/collaborators`, { username, role })
+}
+export function removeCollaborator(dashboardId: string, userId: string) {
+  return del<boolean>(`/visual/dashboard/${dashboardId}/collaborators/${userId}`)
+}
+
 /** 收藏 / 取消收藏 */
 export function favoriteDashboard(id: string) {
   return post<boolean>(`/visual/dashboard/${id}/favorite`)

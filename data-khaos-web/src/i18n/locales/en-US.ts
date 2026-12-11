@@ -110,6 +110,15 @@ export default {
     statusOffline: 'Offline',
   },
   dbList: {
+    admin: 'Owner',
+    projectSpace: 'Project Space',
+    lastEditor: 'Last Editor',
+    collaborators: 'Collaborators',
+    permission: 'Access',
+    username: 'Username',
+    role: 'Role',
+    addMember: 'Add member',
+
     tabOwned: 'Mine',
     tabFavorite: 'Favorites',
     tabAll: 'All',

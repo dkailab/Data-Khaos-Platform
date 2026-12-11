@@ -16,6 +16,7 @@ import com.datakhaos.visual.entity.VisualBoard;
 import com.datakhaos.visual.entity.VisualDashboard;
 import com.datakhaos.visual.entity.VisualDashboardItem;
 import com.datakhaos.visual.entity.VisualDashboardVersion;
+import com.datakhaos.visual.entity.VisualDashboardCollaborator;
 import com.datakhaos.visual.service.VisualService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -80,6 +81,26 @@ public class VisualController {
     @DeleteMapping("/dashboard/{id}/favorite")
     public R<Boolean> unfavorite(@PathVariable String id) {
         visualService.unfavorite(id);
+        return R.ok(true);
+    }
+
+    @Operation(summary = "看板协作成员")
+    @GetMapping("/dashboard/{id}/collaborators")
+    public R<List<VisualDashboardCollaborator>> collaborators(@PathVariable String id) {
+        return R.ok(visualService.collaborators(id));
+    }
+
+    @Operation(summary = "添加协作成员（username + EDITOR/VIEWER）")
+    @PostMapping("/dashboard/{id}/collaborators")
+    public R<VisualDashboardCollaborator> addCollaborator(@PathVariable String id,
+                                                          @RequestBody CollaboratorRequest body) {
+        return R.ok(visualService.addCollaborator(id, body.username(), body.role()));
+    }
+
+    @Operation(summary = "移除协作成员")
+    @DeleteMapping("/dashboard/{id}/collaborators/{userId}")
+    public R<Boolean> removeCollaborator(@PathVariable String id, @PathVariable String userId) {
+        visualService.removeCollaborator(id, userId);
         return R.ok(true);
     }
 
@@ -271,3 +292,5 @@ public class VisualController {
         return R.ok(visualService.saveAdhocAsItem(request));
     }
 }
+
+record CollaboratorRequest(String username, String role) {}

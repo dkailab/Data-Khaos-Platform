@@ -88,7 +88,7 @@
               <el-tag v-if="item.status === 2" type="success" size="small">{{ t('dbList.online') }}</el-tag>
               <el-tag v-else type="warning" size="small">{{ t('dbList.draft') }}</el-tag>
               <span class="card-time">{{ formatTime(item.updateTime || item.createTime) }}</span>
-            </div>
+            <span>{{ item.adminName }}</span><span>{{ item.projectName }}</span></div>
           </div>
           <div class="card-actions">
             <el-dropdown trigger="click" @command="(cmd: any) => handleAction(cmd, item)">
@@ -118,6 +118,14 @@
           </template>
         </el-table-column>
         <el-table-column prop="description" :label="t('dbList.description')" min-width="250" show-overflow-tooltip />
+        <el-table-column prop="adminName" :label="t('dbList.admin')" width="110" />
+        <el-table-column prop="projectName" :label="t('dbList.projectSpace')" width="140" show-overflow-tooltip />
+        <el-table-column prop="lastEditor" :label="t('dbList.lastEditor')" width="110" />
+        <el-table-column :label="t('dbList.collaborators')" width="90">
+          <template #default="{ row }">
+            {{ (row.collaborators || []).join('、') || '—' }}
+          </template>
+        </el-table-column>
         <el-table-column :label="t('common.status')" width="100">
           <template #default="{ row }">
             <el-tag v-if="row.status === 2" type="success" size="small">{{ t('dbList.online') }}</el-tag>
@@ -142,6 +150,7 @@
             <el-button link @click="previewDashboard(row)">{{ t('dbList.preview') }}</el-button>
             <el-button v-if="row.status !== 2" link type="success" @click="handlePublish(row)">{{ t('dbList.publish') }}</el-button>
             <el-button v-else link type="warning" @click="handleUnpublish(row)">{{ t('dbList.unpublish') }}</el-button>
+            <el-button link type="warning" @click="openCollab(row)">{{ t('dbList.permission') }}</el-button>
             <el-button link type="danger" @click="handleDelete(row)">{{ t('common.delete') }}</el-button>
           </template>
         </el-table-column>
@@ -205,6 +214,28 @@
       </el-table>
     </el-dialog>
   </div>
+
+      <el-dialog v-model="collabDialog" :title="t('dbList.permission')" width="560px" append-to-body>
+        <div v-if="collabTarget" class="collab-box">
+          <div class="collab-add">
+            <el-input v-model="collabUsername" size="small" :placeholder="t('dbList.username')" style="width: 180px" />
+            <el-select v-model="collabRole" size="small" style="width: 120px">
+              <el-option value="EDITOR" label="EDITOR" /><el-option value="VIEWER" label="VIEWER" />
+            </el-select>
+            <el-button size="small" type="primary" :loading="collabSaving" @click="saveCollab">{{ t('dbList.addMember') }}</el-button>
+          </div>
+          <el-table :data="collabs" size="small" border style="margin-top: 12px">
+            <el-table-column prop="username" :label="t('dbList.username')" />
+            <el-table-column prop="role" :label="t('dbList.role')" width="100" />
+            <el-table-column :label="t('common.actions')" width="90">
+              <template #default="{ row }">
+                <el-button link type="danger" size="small" @click="removeCollab(row)">{{ t('common.delete') }}</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+      </el-dialog>
+
 </template>
 
 <script setup lang="ts">
@@ -217,7 +248,7 @@ import {
   CopyDocument, Delete, Edit, Grid, List, More, Plus, Search, Top, Bottom, View,
   DataAnalysis, Monitor, PieChart,
 } from '@element-plus/icons-vue'
-import { createDashboard, dashboardVersions, deleteDashboard, favoriteDashboard, myFavoriteDashboards, pageDashboards, publishDashboard, saveItem, unfavoriteDashboard, unpublishDashboard, updateDashboard } from '@/api/visual'
+import { addCollaborator, createDashboard, dashboardVersions, deleteDashboard, favoriteDashboard, listCollaborators, myFavoriteDashboards, pageDashboards, publishDashboard, removeCollaborator, saveItem, unfavoriteDashboard, unpublishDashboard, updateDashboard } from '@/api/visual'
 import { martModelDetail, pageMartMarket, queryMart } from '@/api/mart'
 import type { VisualDashboard, VisualDashboardVersion } from '@/types'
 import { getLocale } from '@/i18n'
@@ -227,6 +258,36 @@ const { t } = useI18n()
 
 // ============ 状态 ============
 const loading = ref(false)
+const collabDialog = ref(false)
+const collabTarget = ref<any>(null)
+const collabUsername = ref('')
+const collabRole = ref<'EDITOR' | 'VIEWER'>('EDITOR')
+const collabSaving = ref(false)
+const collabs = ref<any[]>([])
+async function openCollab(row: any) {
+  collabTarget.value = row
+  collabUsername.value = ''
+  collabs.value = (await listCollaborators(row.id)) ?? []
+  collabDialog.value = true
+}
+async function saveCollab() {
+  if (!collabUsername.value.trim() || !collabTarget.value) return
+  collabSaving.value = true
+  try {
+    await addCollaborator(collabTarget.value.id, collabUsername.value.trim(), collabRole.value)
+    collabs.value = (await listCollaborators(collabTarget.value.id)) ?? []
+    collabUsername.value = ''
+    load()
+  } finally {
+    collabSaving.value = false
+  }
+}
+async function removeCollab(row: any) {
+  await removeCollaborator(collabTarget.value.id, row.userId)
+  collabs.value = collabs.value.filter((c) => c.userId !== row.userId)
+  load()
+}
+
 const favoriteIds = ref<string[]>([])
 function isFav(id?: string): boolean {
   return !!id && favoriteIds.value.includes(id)

@@ -32,6 +32,18 @@ public class VisualDashboard extends BaseEntity {
     /** 状态 0:停用 1:草稿 2:已上线 */
     /** 所属项目组ID（BI-03 迁移新增） */
     private String projectId;
+
+    // ===== 列表展示用的瞬时字段 =====
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private String adminName;
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private String projectName;
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private String lastEditor;
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private java.util.List<String> collaborators;
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private Integer collaboratorCount;
     private Integer status;
 
     /** 当前版本号 */

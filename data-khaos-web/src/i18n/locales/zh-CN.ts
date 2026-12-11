@@ -109,6 +109,15 @@ export default {
     statusOffline: '已下线',
   },
   dbList: {
+    admin: '管理员',
+    projectSpace: '项目组空间',
+    lastEditor: '末次编辑人',
+    collaborators: '协作编辑人',
+    permission: '权限管控',
+    username: '用户名',
+    role: '角色',
+    addMember: '添加成员',
+
     tabOwned: '我管理的',
     tabFavorite: '我收藏的',
     tabAll: '全部',

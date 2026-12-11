@@ -243,6 +243,7 @@ bash scripts/test-fast.sh data-khaos-query,data-khaos-visual
 | API-02 实时 ADS 契约（已产出/空/未产出） | `scripts/verify-warehouse-realtime.sh` | PASS |
 | GOV-01 离线血缘影响分析 | `scripts/verify-impact-analysis.sh` | 8/8 PASS |
 | SQL-01 查询任务归项目与身份 | `scripts/verify-query-job-ownership.sh` | 9/9 PASS |
+| 看板列表元数据与协作权限 | API `/api/visual/dashboard/page`（adminName/projectName/lastEditor/collaborators）+ `/dashboard/{id}/collaborators` | 已验证 |
 | 图表工作台（市场/推荐/样式→聚合→保存组件） | `scripts/verify-chart-builder.sh` | 10/10 PASS |
 | IAM-01 工作流项目隔离 | `scripts/verify-project-isolation.sh` | 7/7 PASS |
 | RT-03 DML/DDL 类型扩展 | `scripts/verify-flink-dml-types.sh` | 4/4 PASS |

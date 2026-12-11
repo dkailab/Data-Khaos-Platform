@@ -22,6 +22,7 @@ import com.datakhaos.visual.entity.VisualAdhocHistory;
 import com.datakhaos.visual.entity.VisualAdhocQuery;
 import com.datakhaos.visual.entity.VisualBoard;
 import com.datakhaos.visual.entity.VisualDashboard;
+import com.datakhaos.visual.entity.VisualDashboardCollaborator;
 import com.datakhaos.visual.entity.VisualDashboardFavorite;
 import com.datakhaos.visual.entity.VisualDashboardItem;
 import com.datakhaos.visual.entity.VisualDashboardVersion;
@@ -63,6 +64,8 @@ public class VisualService {
     private final OrderDashboardService orders;
     private final PermissionApiClient permissions;
     private final com.datakhaos.visual.mapper.VisualDashboardFavoriteMapper favoriteMapper;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    private final com.datakhaos.visual.mapper.VisualDashboardCollaboratorMapper collaboratorMapper;
 
     /** 即席查询结果行数上限（防止大结果集拖垮前端/网络） */
     @Value("${visual.adhoc.max-rows:10000}")
@@ -86,6 +89,7 @@ public class VisualService {
                         .eq(projectFilter != null, VisualDashboard::getProjectId, projectFilter)
                         .like(StrUtil.isNotBlank(keyword), VisualDashboard::getName, keyword)
                         .orderByDesc(VisualDashboard::getCreateTime));
+        enrichDashboards(page.getRecords());
         return PageResult.of(page.getCurrent(), page.getSize(), page.getTotal(), page.getRecords());
     }
 
@@ -124,6 +128,90 @@ public class VisualService {
         favoriteMapper.delete(new LambdaQueryWrapper<VisualDashboardFavorite>()
                 .eq(VisualDashboardFavorite::getDashboardId, dashboardId)
                 .eq(VisualDashboardFavorite::getUserId, userId));
+    }
+
+    /** 协作成员列表（权限管控：仅项目内可见）。 */
+    public List<VisualDashboardCollaborator> collaborators(String dashboardId) {
+        getDashboard(dashboardId);
+        return collaboratorMapper.selectList(new LambdaQueryWrapper<VisualDashboardCollaborator>()
+                .eq(VisualDashboardCollaborator::getDashboardId, dashboardId)
+                .orderByAsc(VisualDashboardCollaborator::getRole));
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public VisualDashboardCollaborator addCollaborator(String dashboardId, String username, String role) {
+        getDashboard(dashboardId);
+        var user = jdbc.queryForObject(
+                "SELECT id, username FROM sys_user WHERE username = ? LIMIT 1",
+                (rs, i) -> new Object[]{rs.getString("id"), rs.getString("username")},
+                StrUtil.trimToNull(username));
+        if (user == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "用户不存在: " + username);
+        }
+        boolean exists = collaboratorMapper.selectCount(new LambdaQueryWrapper<VisualDashboardCollaborator>()
+                .eq(VisualDashboardCollaborator::getDashboardId, dashboardId)
+                .eq(VisualDashboardCollaborator::getUserId, String.valueOf(user[0]))) > 0;
+        if (exists) {
+            throw new BusinessException(ResultCode.VALIDATE_FAILED, "该用户已在协作名单");
+        }
+        VisualDashboardCollaborator collab = new VisualDashboardCollaborator();
+        collab.setId(IdWorker.getIdStr());
+        collab.setDashboardId(dashboardId);
+        collab.setUserId(String.valueOf(user[0]));
+        collab.setUsername(String.valueOf(user[1]));
+        collab.setRole("EDITOR".equalsIgnoreCase(role) ? "EDITOR" : "VIEWER");
+        collaboratorMapper.insert(collab);
+        return collab;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void removeCollaborator(String dashboardId, String userId) {
+        getDashboard(dashboardId);
+        collaboratorMapper.delete(new LambdaQueryWrapper<VisualDashboardCollaborator>()
+                .eq(VisualDashboardCollaborator::getDashboardId, dashboardId)
+                .eq(VisualDashboardCollaborator::getUserId, userId));
+    }
+
+    /** 列表字段补全：管理员 / 项目组空间 / 末次编辑人 / 协作成员。 */
+    private void enrichDashboards(List<VisualDashboard> rows) {
+        if (rows.isEmpty()) return;
+        Map<String, String> users = new LinkedHashMap<>();
+        for (var u : jdbc.queryForList("SELECT id, username FROM sys_user")) {
+            users.put(String.valueOf(u.get("id")), String.valueOf(u.get("username")));
+        }
+        Map<String, String> groups = new LinkedHashMap<>();
+        for (var g : jdbc.queryForList("SELECT id, project_name AS group_name FROM sg_project_group")) {
+            groups.put(String.valueOf(g.get("id")), String.valueOf(g.get("group_name")));
+        }
+        List<String> ids = rows.stream().map(VisualDashboard::getId).toList();
+        Map<String, String> lastEditor = new LinkedHashMap<>();
+        String in = ids.stream().map(id -> "'" + id + "'").collect(java.util.stream.Collectors.joining(","));
+        try {
+            for (var v : jdbc.queryForList("SELECT v.dashboard_id, v.create_by FROM visual_dashboard_version v "
+                    + "JOIN (SELECT dashboard_id, MAX(create_time) AS c FROM visual_dashboard_version "
+                    + "WHERE dashboard_id IN (" + in + ") GROUP BY dashboard_id) t ON t.dashboard_id = v.dashboard_id AND t.c = v.create_time")) {
+                lastEditor.put(String.valueOf(v.get("dashboard_id")), users.getOrDefault(String.valueOf(v.get("create_by")), "-"));
+            }
+            for (var c : jdbc.queryForList("SELECT dashboard_id, user_id, username FROM visual_dashboard_collaborator "
+                    + "WHERE dashboard_id IN (" + in + ") ORDER BY create_time")) {
+                VisualDashboard row = rows.stream().filter(r -> r.getId().equals(String.valueOf(c.get("dashboard_id")))).findFirst().orElse(null);
+                if (row != null) {
+                    if (row.getCollaborators() == null) row.setCollaborators(new ArrayList<>());
+                    row.getCollaborators().add(String.valueOf(c.get("username")));
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // 展示字段缺失不影响主流程
+        }
+        for (VisualDashboard row : rows) {
+            String createBy = row.getCreateBy();
+            row.setAdminName(createBy == null ? "-" : users.getOrDefault(createBy, createBy));
+            String projectId = row.getProjectId();
+            row.setProjectName(projectId == null ? "-" : groups.getOrDefault(projectId, projectId));
+            row.setLastEditor(lastEditor.getOrDefault(row.getId(), "-"));
+            if (row.getCollaborators() == null) row.setCollaborators(new ArrayList<>());
+            row.setCollaboratorCount(row.getCollaborators().size());
+        }
     }
 
     /** 项目归属校验：当前用户必须是该项目组成员（撤权后立即收紧可见范围）。 */
