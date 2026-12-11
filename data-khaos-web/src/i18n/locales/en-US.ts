@@ -110,6 +110,12 @@ export default {
     statusOffline: 'Offline',
   },
   dbList: {
+    tabOwned: 'Mine',
+    tabFavorite: 'Favorites',
+    tabAll: 'All',
+    favorite: 'Add to favorites',
+    unfavorite: 'Remove from favorites',
+
     title: 'Dashboard designer',
     subtitle: 'Build dashboards by drag and drop, with pixel-accurate layout',
     create: 'New dashboard',

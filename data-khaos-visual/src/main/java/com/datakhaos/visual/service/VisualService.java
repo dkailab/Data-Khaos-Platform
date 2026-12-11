@@ -2,6 +2,7 @@ package com.datakhaos.visual.service;
 
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.datakhaos.common.exception.BusinessException;
 import com.datakhaos.common.model.PageResult;
@@ -21,6 +22,7 @@ import com.datakhaos.visual.entity.VisualAdhocHistory;
 import com.datakhaos.visual.entity.VisualAdhocQuery;
 import com.datakhaos.visual.entity.VisualBoard;
 import com.datakhaos.visual.entity.VisualDashboard;
+import com.datakhaos.visual.entity.VisualDashboardFavorite;
 import com.datakhaos.visual.entity.VisualDashboardItem;
 import com.datakhaos.visual.entity.VisualDashboardVersion;
 import com.datakhaos.visual.mapper.VisualAdhocHistoryMapper;
@@ -60,6 +62,7 @@ public class VisualService {
     private final BiGatewayClient biGateway;
     private final OrderDashboardService orders;
     private final PermissionApiClient permissions;
+    private final com.datakhaos.visual.mapper.VisualDashboardFavoriteMapper favoriteMapper;
 
     /** 即席查询结果行数上限（防止大结果集拖垮前端/网络） */
     @Value("${visual.adhoc.max-rows:10000}")
@@ -67,17 +70,60 @@ public class VisualService {
 
     // ==================== 仪表板 ====================
 
-    public PageResult<VisualDashboard> dashboardPage(long current, long size, String keyword, String projectId) {
+    public PageResult<VisualDashboard> dashboardPage(long current, long size, String keyword, String projectId,
+                                                     String scope) {
         String projectFilter = StrUtil.trimToNull(projectId);
         if (projectFilter != null) {
             requireProjectMember(MetadataHolder.getUserId(), projectFilter);
         }
+        String mode = StrUtil.trimToEmpty(scope).toUpperCase();
+        String userId = MetadataHolder.getUserId();
+        List<String> favoriteIds = "FAVORITE".equals(mode) ? myFavorites(userId) : List.of();
         Page<VisualDashboard> page = dashboardMapper.selectPage(new Page<>(current, size),
                 new LambdaQueryWrapper<VisualDashboard>()
+                        .eq("OWNED".equals(mode) && userId != null, VisualDashboard::getCreateBy, userId)
+                        .in("FAVORITE".equals(mode), VisualDashboard::getId, favoriteIds.isEmpty() ? List.of("-") : favoriteIds)
                         .eq(projectFilter != null, VisualDashboard::getProjectId, projectFilter)
                         .like(StrUtil.isNotBlank(keyword), VisualDashboard::getName, keyword)
                         .orderByDesc(VisualDashboard::getCreateTime));
         return PageResult.of(page.getCurrent(), page.getSize(), page.getTotal(), page.getRecords());
+    }
+
+    /** 我收藏的看板 ID */
+    public List<String> myFavorites(String userId) {
+        if (StrUtil.isBlank(userId)) return List.of();
+        return favoriteMapper.selectList(new LambdaQueryWrapper<VisualDashboardFavorite>()
+                        .eq(VisualDashboardFavorite::getUserId, userId))
+                .stream().map(VisualDashboardFavorite::getDashboardId).toList();
+    }
+
+    public boolean isFavorite(String dashboardId, String userId) {
+        if (StrUtil.isBlank(dashboardId) || StrUtil.isBlank(userId)) return false;
+        long count = favoriteMapper.selectCount(new LambdaQueryWrapper<VisualDashboardFavorite>()
+                .eq(VisualDashboardFavorite::getDashboardId, dashboardId)
+                .eq(VisualDashboardFavorite::getUserId, userId));
+        return count > 0;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void favorite(String dashboardId) {
+        String userId = MetadataHolder.getUserId();
+        getDashboard(dashboardId);
+        if (!isFavorite(dashboardId, userId)) {
+            VisualDashboardFavorite fav = new VisualDashboardFavorite();
+            fav.setId(IdWorker.getIdStr());
+            fav.setDashboardId(dashboardId);
+            fav.setUserId(userId);
+            favoriteMapper.insert(fav);
+        }
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void unfavorite(String dashboardId) {
+        String userId = MetadataHolder.getUserId();
+        favoriteMapper.delete(new LambdaQueryWrapper<VisualDashboardFavorite>()
+                .eq(VisualDashboardFavorite::getDashboardId, dashboardId)
+                .eq(VisualDashboardFavorite::getUserId, userId));
     }
 
     /** 项目归属校验：当前用户必须是该项目组成员（撤权后立即收紧可见范围）。 */

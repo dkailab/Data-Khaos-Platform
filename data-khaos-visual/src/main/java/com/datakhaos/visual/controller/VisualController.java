@@ -45,8 +45,9 @@ public class VisualController {
     public R<PageResult<VisualDashboard>> dashboardPage(@RequestParam(defaultValue = "1") long current,
                                                         @RequestParam(defaultValue = "10") long size,
                                                         @RequestParam(required = false) String keyword,
-                                                        @RequestParam(required = false) String projectId) {
-        return R.ok(visualService.dashboardPage(current, size, keyword, projectId));
+                                                        @RequestParam(required = false) String projectId,
+                                                        @RequestParam(required = false) String scope) {
+        return R.ok(visualService.dashboardPage(current, size, keyword, projectId, scope));
     }
 
     @Operation(summary = "仪表板详情")
@@ -66,6 +67,26 @@ public class VisualController {
     public R<Void> updateDashboard(@RequestBody VisualDashboard dashboard) {
         visualService.updateDashboard(dashboard);
         return R.ok();
+    }
+
+    @Operation(summary = "收藏看板")
+    @PostMapping("/dashboard/{id}/favorite")
+    public R<Boolean> favorite(@PathVariable String id) {
+        visualService.favorite(id);
+        return R.ok(true);
+    }
+
+    @Operation(summary = "取消收藏")
+    @DeleteMapping("/dashboard/{id}/favorite")
+    public R<Boolean> unfavorite(@PathVariable String id) {
+        visualService.unfavorite(id);
+        return R.ok(true);
+    }
+
+    @Operation(summary = "我收藏的看板ID")
+    @GetMapping("/dashboard/favorite/mine")
+    public R<List<String>> myFavorites() {
+        return R.ok(visualService.myFavorites(MetadataHolder.getUserId()));
     }
 
     @Operation(summary = "删除仪表板（级联删除组件）")

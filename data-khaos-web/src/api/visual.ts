@@ -17,6 +17,18 @@ export function pageDashboards(params: Record<string, any>) {
   return get<PageResult<VisualDashboard>>('/visual/dashboard/page', params)
 }
 
+/** 收藏 / 取消收藏 */
+export function favoriteDashboard(id: string) {
+  return post<boolean>(`/visual/dashboard/${id}/favorite`)
+}
+export function unfavoriteDashboard(id: string) {
+  return del<boolean>(`/visual/dashboard/${id}/favorite`)
+}
+/** 我收藏的看板 ID */
+export function myFavoriteDashboards() {
+  return get<string[]>('/visual/dashboard/favorite/mine')
+}
+
 /** 仪表板详情 */
 export function getDashboard(id: string) {
   return get<VisualDashboard>(`/visual/dashboard/${id}`)

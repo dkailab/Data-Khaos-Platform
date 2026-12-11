@@ -41,6 +41,12 @@
 
     <!-- 仪表板列表 -->
     <section class="dashboard-section">
+      <el-tabs v-model="query.scope" class="scope-tabs" @tab-change="load">
+        <el-tab-pane :label="t('dbList.tabOwned')" name="OWNED" />
+        <el-tab-pane :label="t('dbList.tabFavorite')" name="FAVORITE" />
+        <el-tab-pane :label="t('dbList.tabAll')" name="ALL" />
+      </el-tabs>
+
       <div class="section-header">
         <div class="section-title">{{ t('dbList.mine') }}</div>
         <div class="section-tools">
@@ -67,6 +73,9 @@
           class="dashboard-card"
           @click="openEditor(item)"
         >
+          <div class="card-fav" @click.stop="toggleFavorite(item)">
+            <el-icon><StarFilled v-if="isFav(item.id)" /><Star v-else /></el-icon>
+          </div>
           <div class="card-thumbnail" :style="getCardStyle(item)">
             <div class="card-overlay">
               <el-button circle :icon="View" @click.stop="previewDashboard(item)" />
@@ -124,6 +133,11 @@
         </el-table-column>
         <el-table-column :label="t('common.actions')" width="200" fixed="right">
           <template #default="{ row }">
+            <el-tooltip :content="isFav(row.id) ? t('dbList.unfavorite') : t('dbList.favorite')" placement="top">
+              <el-button link @click.stop="toggleFavorite(row)">
+                <el-icon :size="16"><Star v-if="!isFav(row.id)" /><StarFilled v-else /></el-icon>
+              </el-button>
+            </el-tooltip>
             <el-button link type="primary" @click="openEditor(row)">{{ t('common.edit') }}</el-button>
             <el-button link @click="previewDashboard(row)">{{ t('dbList.preview') }}</el-button>
             <el-button v-if="row.status !== 2" link type="success" @click="handlePublish(row)">{{ t('dbList.publish') }}</el-button>
@@ -203,7 +217,7 @@ import {
   CopyDocument, Delete, Edit, Grid, List, More, Plus, Search, Top, Bottom, View,
   DataAnalysis, Monitor, PieChart,
 } from '@element-plus/icons-vue'
-import { createDashboard, dashboardVersions, deleteDashboard, pageDashboards, publishDashboard, saveItem, unpublishDashboard, updateDashboard } from '@/api/visual'
+import { createDashboard, dashboardVersions, deleteDashboard, favoriteDashboard, myFavoriteDashboards, pageDashboards, publishDashboard, saveItem, unfavoriteDashboard, unpublishDashboard, updateDashboard } from '@/api/visual'
 import { martModelDetail, pageMartMarket, queryMart } from '@/api/mart'
 import type { VisualDashboard, VisualDashboardVersion } from '@/types'
 import { getLocale } from '@/i18n'
@@ -213,10 +227,27 @@ const { t } = useI18n()
 
 // ============ 状态 ============
 const loading = ref(false)
+const favoriteIds = ref<string[]>([])
+function isFav(id?: string): boolean {
+  return !!id && favoriteIds.value.includes(id)
+}
+async function refreshFavorites() {
+  try {
+    favoriteIds.value = (await myFavoriteDashboards()) ?? []
+  } catch {
+    favoriteIds.value = []
+  }
+}
+async function toggleFavorite(row: any) {
+  if (isFav(row.id)) await unfavoriteDashboard(row.id)
+  else await favoriteDashboard(row.id)
+  await refreshFavorites()
+  if (query.scope === 'FAVORITE') load()
+}
 const submitting = ref(false)
 const list = ref<VisualDashboard[]>([])
 const total = ref(0)
-const query = reactive<Record<string, any>>({ current: 1, size: 12, keyword: '' })
+const query = reactive<Record<string, any>>({ current: 1, size: 12, keyword: '', scope: 'OWNED' })
 const viewMode = ref<'grid' | 'list'>('grid')
 
 const dialogVisible = ref(false)
@@ -505,7 +536,10 @@ function formatTime(value?: string): string {
   return d.toLocaleDateString(getLocale())
 }
 
-onMounted(load)
+onMounted(() => {
+  refreshFavorites()
+  load()
+})
 </script>
 
 <style scoped>

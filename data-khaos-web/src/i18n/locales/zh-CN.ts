@@ -109,6 +109,12 @@ export default {
     statusOffline: '已下线',
   },
   dbList: {
+    tabOwned: '我管理的',
+    tabFavorite: '我收藏的',
+    tabAll: '全部',
+    favorite: '收藏',
+    unfavorite: '取消收藏',
+
     title: '仪表板设计器',
     subtitle: '拖拉拽构建数据可视化看板 · 像素级精准排版',
     create: '新建仪表板',
