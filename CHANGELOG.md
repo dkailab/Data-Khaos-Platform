@@ -30,6 +30,7 @@
 - RT-03 收尾：Flink SQL 支持 INSERT OVERWRITE（批）并验收 DML 类型；告警事件接入站内通知并新增令牌校验与非法事件拒绝的验收脚本。
 - OPS-01 增量备份：binlog 归档 + PITR 恢复演练（verify-pitr.sh 6/6），源/克隆数据一致，补上 RPO 能力。
 - binlog 归档看门狗与 macOS LaunchAgent：超龄/超量自动归档，支持一键安装/卸载，默认 30 分钟粒度。
+- RT-03 剩余项本地复验通过：`examples/realtime-orders/verify.py --multi-table`（双表路由/加列兼容/破坏性删列阻断/检查点恢复）全绿；引擎生态兼容因本机无环境暂缓。
 - SQL 作业列表补充「最近运行」状态标签与「引擎作业」列（来自最近一次部署），操作列压缩为 28px 单行图标按钮，不再折行。
 - 新增模拟运行模式（FLINK_RUN_SIMULATE=true，绑定项目即可）：执行选中/全部可完整走 SUBMITTED→RUNNING→FINISHED；作业列表操作改为单行图标按钮。
 - 作业工作台操作拆分：保存（快速草稿）/提交版本（完整校验）/版本历史/执行记录，设置面板新增参数配置并随版本持久化。
