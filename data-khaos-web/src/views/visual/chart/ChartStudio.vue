@@ -14,7 +14,8 @@ import SimpleChart from './SimpleChart.vue'
 
 const { t } = useI18n()
 
-type ChartType = 'TABLE' | 'BAR' | 'LINE' | 'PIE'
+const CHART_TYPES = ['TABLE', 'NUMBER', 'BAR', 'LINE', 'AREA', 'PIE', 'SCATTER', 'GAUGE', 'TREEMAP'] as const
+type ChartType = typeof CHART_TYPES[number]
 interface MetricSel { fieldCode: string; aggType: string }
 
 const datasets = ref<VisualDataset[]>([])
@@ -219,7 +220,7 @@ load()
 
             <el-form-item :label="t('chart.type')">
               <el-radio-group v-model="chartType">
-                <el-radio-button v-for="tp in ['TABLE', 'BAR', 'LINE', 'PIE']" :key="tp" :value="tp">{{ tp }}</el-radio-button>
+                <el-radio-button v-for="tp in CHART_TYPES" :key="tp" :value="tp">{{ tp }}</el-radio-button>
               </el-radio-group>
             </el-form-item>
 

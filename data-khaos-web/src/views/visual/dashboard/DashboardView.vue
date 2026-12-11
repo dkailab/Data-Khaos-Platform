@@ -33,7 +33,13 @@
         <el-button :icon="Refresh" circle size="small" @click="refreshAll" />
         <el-button :icon="theme === 'dark' ? Sunny : Moon" circle size="small" @click="toggleTheme" />
         <el-button :icon="FullScreen" circle size="small" @click="fullscreen = true" />
-        <el-button type="primary" :icon="Edit" size="small" @click="goEdit">{{ t('dbView.edit') }}</el-button>
+        <template v-if="dashboard.status === 2">
+          <el-tag type="success" size="small" effect="plain">{{ t('dbView.published') }}</el-tag>
+          <el-button type="primary" :icon="Share" size="small" @click="shareLink">{{ t('dbView.share') }}</el-button>
+        </template>
+        <el-tooltip v-else :content="t('dbView.publishToShare')" placement="bottom">
+          <el-button type="primary" plain :icon="Edit" size="small" @click="goEdit">{{ t('dbView.edit') }}</el-button>
+        </el-tooltip>
       </div>
     </header>
 
@@ -96,7 +102,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ArrowLeft, DataAnalysis, Download, Edit, FullScreen, Moon, Refresh, Sunny } from '@element-plus/icons-vue'
+import { ArrowLeft, DataAnalysis, Download, Edit, FullScreen, Moon, Refresh, Share, Sunny } from '@element-plus/icons-vue'
 import ChartRenderer from '@/components/chart/ChartRenderer.vue'
 import { queryDatasetChart } from '@/api/dataset'
 import {
@@ -348,6 +354,21 @@ function toggleTheme() {
 }
 
 function goBack() { router.back() }
+
+async function shareLink() {
+  const url = window.location.href
+  try {
+    await navigator.clipboard.writeText(url)
+  } catch {
+    const input = document.createElement('input')
+    input.value = url
+    document.body.appendChild(input)
+    input.select()
+    document.execCommand('copy')
+    document.body.removeChild(input)
+  }
+  ElMessage.success(t('dbView.linkCopied'))
+}
 
 function goEdit() {
   router.push({ name: 'VisualDashboardEdit', params: { id: dashboardId.value } })

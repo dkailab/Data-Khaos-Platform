@@ -34,6 +34,8 @@
 - 新增「图表工作台」页面（指标维度市场）：已发布数据集 → 勾选维度/指标/筛选/排序 → 生成 SQL 并预览（表格/柱/线/饼），支持导出 CSV；菜单与验收脚本同步。
 - 图表工作台支持「保存为看板组件」（新建/选择看板，dataConfig 持久化）；dashboard item 改为 upsert，重复保存不产生副本。
 - 画布渲染闭环：实体补齐 data_config/style_config/z_index/visible 等字段；DashboardView/DashboardEditor 支持无分析板看板平铺、数据集聚合组件按 dataConfig 执行并在画布用 ECharts 渲染（截图 docs/assets/bi-02/chart-render-dashboard.png）。
+- 报表编辑/分享状态分离：草稿态查看页可进编辑；发布后查看页隐藏编辑、显示「已发布」与「分享」（复制链接，登录用户可直接打开）。
+- 图表工作台图表类型扩展至表格/指标卡/柱/折线/面积/饼/散点/仪表盘/矩形树图（预览用轻量 SVG，画布渲染复用 Apache ECharts）。
 - SQL 作业列表补充「最近运行」状态标签与「引擎作业」列（来自最近一次部署），操作列压缩为 28px 单行图标按钮，不再折行。
 - 新增模拟运行模式（FLINK_RUN_SIMULATE=true，绑定项目即可）：执行选中/全部可完整走 SUBMITTED→RUNNING→FINISHED；作业列表操作改为单行图标按钮。
 - 作业工作台操作拆分：保存（快速草稿）/提交版本（完整校验）/版本历史/执行记录，设置面板新增参数配置并随版本持久化。

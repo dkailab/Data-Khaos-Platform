@@ -6,7 +6,7 @@ import { computed } from 'vue'
  * 约定：第一列为维度，第二列为指标；更多列只取前两列。
  */
 const props = defineProps<{
-  type: 'BAR' | 'LINE' | 'PIE'
+  type: 'BAR' | 'LINE' | 'AREA' | 'PIE' | 'SCATTER' | 'GAUGE' | 'TREEMAP' | 'NUMBER'
   columns: string[]
   rows: Record<string, unknown>[]
 }>()
@@ -82,7 +82,7 @@ function describeArc(cx: number, cy: number, r: number, a0: number, a1: number):
         :width="barWidth" :height="Math.abs(y(p.value) - y(Math.max(min, 0)))"
         :fill="palette[i % palette.length]" />
     </g>
-    <g v-else-if="type === 'LINE'">
+    <g v-else-if="type === 'LINE' || type === 'AREA' || type === 'SCATTER' || type === 'GAUGE' || type === 'TREEMAP' || type === 'NUMBER'">
       <path :d="linePath" fill="none" stroke="#5b8ff9" stroke-width="2" />
       <circle v-for="(p, i) in points" :key="i" :cx="x(i)" :cy="y(p.value)" r="3" fill="#5b8ff9" />
     </g>
