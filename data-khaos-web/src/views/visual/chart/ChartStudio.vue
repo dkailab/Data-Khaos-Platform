@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { createBoard, createDashboard, listBoards, pageDashboards, saveItem } from '@/api/visual'
@@ -31,6 +31,24 @@ const loading = ref(false)
 const result = ref<DatasetChartQueryResult | null>(null)
 const lastRequest = ref<Record<string, unknown> | null>(null)
 
+// 可视化样式（存 item.styleConfig，画布 ECharts 渲染生效）
+const style = reactive({ palette: '', showLegend: true, legendPosition: 'top', showLabel: false, axisRotate: 0, thousand: true, decimals: 2 })
+const PALETTES: string[][] = [
+  ['#5b8ff9', '#61ddaa', '#f6bd16', '#7262fd', '#78d3f8'],
+  ['#5470c6', '#91cc75', '#fac858', '#ee6666', '#73c0de'],
+  ['#2f4554', '#61a0a8', '#d48265', '#91c7ae', '#749f83'],
+]
+
+/** 图表推荐：按维度/指标个数与类型给出建议（魔数/QuickBI 式智能推荐） */
+function recommendType(dims: number, mets: number): ChartType {
+  if (dims === 0) return mets > 1 ? 'TABLE' : 'NUMBER'
+  if (dims === 1) return mets >= 2 ? 'BAR' : 'LINE'
+  return mets >= 1 ? 'BAR' : 'PIE'
+}
+watch([dimensions, metrics], () => {
+  chartType.value = recommendType(dimensions.value.length, metrics.value.length)
+}, { immediate: false })
+
 const dataset = computed(() => datasets.value.find((d) => d.id === selectedId.value))
 const fields = computed<DatasetField[]>(() => dataset.value?.fields ?? [])
 const dimFields = computed(() => fields.value.filter((f) => f.fieldType === 'DIMENSION'))
@@ -43,6 +61,7 @@ function pick(ds: VisualDataset) {
     .slice(0, 2)
     .map((f) => ({ fieldCode: f.fieldCode ?? '', aggType: f.aggType || 'SUM' }))
   sortField.value = metrics.value[0]?.fieldCode ?? ''
+  chartType.value = recommendType(dimensions.value.length, metrics.value.length)
   result.value = null
 }
 
@@ -148,6 +167,15 @@ async function saveToDashboard() {
       title: `${dataset.value?.name ?? ''} · ${metrics.value.map((m) => m.fieldCode).join('/')}`,
       chartType: chartType.value,
       dataConfig,
+      styleConfig: JSON.stringify({
+        palette: style.palette ? PALETTES[Number(style.palette)] : undefined,
+        showLegend: style.showLegend,
+        legendPosition: style.legendPosition,
+        showLabel: style.showLabel,
+        axisRotate: Number(style.axisRotate),
+        thousand: style.thousand,
+        decimals: Number(style.decimals),
+      }),
       posX: 0,
       posY: 0,
       width: 8,
@@ -222,6 +250,27 @@ load()
               <el-radio-group v-model="chartType">
                 <el-radio-button v-for="tp in CHART_TYPES" :key="tp" :value="tp">{{ tp }}</el-radio-button>
               </el-radio-group>
+            </el-form-item>
+
+            <el-form-item :label="t('chart.style')">
+              <div class="style-grid">
+                <span>{{ t('chart.palette') }}</span>
+                <el-radio-group v-model="style.palette" size="small">
+                  <el-radio-button value="">A</el-radio-button>
+                  <el-radio-button value="1">B</el-radio-button>
+                  <el-radio-button value="2">C</el-radio-button>
+                </el-radio-group>
+                <el-checkbox v-model="style.showLegend">{{ t('chart.legend') }}</el-checkbox>
+                <el-select v-model="style.legendPosition" size="small" style="width: 100px">
+                  <el-option value="top" label="top" /><el-option value="bottom" label="bottom" />
+                </el-select>
+                <el-checkbox v-model="style.showLabel">{{ t('chart.dataLabel') }}</el-checkbox>
+                <el-checkbox v-model="style.thousand">{{ t('chart.thousand') }}</el-checkbox>
+                <span>{{ t('chart.decimals') }}</span>
+                <el-input-number v-model="style.decimals" :min="0" :max="6" size="small" style="width: 90px" />
+                <span>{{ t('chart.axisRotate') }}</span>
+                <el-input-number v-model="style.axisRotate" :min="0" :max="90" size="small" style="width: 90px" />
+              </div>
             </el-form-item>
 
             <el-form-item :label="t('chart.dimensions')">
@@ -329,6 +378,7 @@ load()
 .market-item:hover { background: var(--el-fill-color-light); }
 .market-item.active { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
 .tag-row { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
+.style-grid { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .metric-line, .filter-line { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .right { float: right; }
 .sql-collapse { margin-top: 12px; }

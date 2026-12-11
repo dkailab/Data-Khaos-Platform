@@ -76,11 +76,15 @@ q=json.loads(sys.argv[1]); did=sys.argv[2]
 req=q.get("data") or {}
 print(json.dumps({"id":"it_chart_test_01","dashboardId":did,"title":"图表工作台测试组件",
  "chartType":"BAR","dataConfig":json.dumps({"datasetId":sys.argv[3],"dimensions":[],"metrics":[]}),
+ "styleConfig":json.dumps({"thousand":True,"decimals":2,"palette":["#5b8ff9","#61ddaa"]}),
  "posX":0,"posY":0,"width":8,"height":6},ensure_ascii=False))
 ' "$R1" "$DASH_ID" "$DS_ID")
 ITEM_RESP=$(curl -s -X POST "$BASE/api/visual/item" -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' --data-binary "$ITEM_BODY")
 [ "$(code_of "$ITEM_RESP")" = "0" ] && ok "组件保存成功" || bad "组件保存失败: $ITEM_RESP"
+ITEM_JSON=$(curl -s "$BASE/api/visual/dashboard/$DASH_ID/items" -H "Authorization: Bearer $TOKEN")
+if printf '%s' "$ITEM_JSON" | grep -q 'styleConfig' && printf '%s' "$ITEM_JSON" | grep -q 'thousand'; then ok "组件携带样式配置（styleConfig）"; else bad "缺少 styleConfig: $ITEM_JSON"; fi
+
 ITEMS=$(curl -s "$BASE/api/visual/dashboard/$DASH_ID/items" -H "Authorization: Bearer $TOKEN")
 printf '%s' "$ITEMS" | grep -q "it_chart_test_01" && ok "看板组件可见" || bad "组件未出现在看板"
 

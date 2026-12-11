@@ -141,6 +141,68 @@ function getConfig(): ChartConfig {
   }
 }
 
+/** 组件样式配置（来自 item.styleConfig） */
+interface StyleCfg {
+  palette?: string[]
+  showLegend?: boolean
+  legendPosition?: 'bottom' | 'right' | 'top'
+  showLabel?: boolean
+  axisRotate?: number
+  thousand?: boolean
+  decimals?: number
+}
+
+function getStyle(): StyleCfg {
+  try {
+    const cfg = props.item.styleConfig ? JSON.parse(props.item.styleConfig) : {}
+    return cfg && typeof cfg === 'object' ? cfg : {}
+  } catch {
+    return {}
+  }
+}
+
+function formatNumber(v: unknown, style: StyleCfg): string {
+  const n = Number(v)
+  if (isNaN(n)) return String(v ?? '-')
+  const decimals = style.decimals ?? 2
+  let text = n.toFixed(decimals)
+  if (style.thousand) {
+    const [int, frac] = text.split('.')
+    text = int.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (frac ? '.' + frac : '')
+  }
+  return text
+}
+
+/** 把用户配置合并进 ECharts option（魔数/QuickBI 风格的可视化样式层） */
+function applyStyle(option: echarts.EChartsOption, style: StyleCfg) {
+  if (!option || Object.keys(style).length === 0) return
+  if (style.palette?.length) option.color = style.palette
+  const legend: any = option.legend
+  if (style.showLegend === false) {
+    option.legend = legend ? { ...legend, show: false } : { show: false }
+  } else if (style.legendPosition === 'bottom') {
+    option.legend = legend ? { ...legend, bottom: 0, top: undefined } : { bottom: 0 }
+  }
+  const xAxis: any = option.xAxis
+  if (xAxis && style.axisRotate) xAxis.axisLabel = { ...(xAxis.axisLabel || {}), rotate: style.axisRotate }
+  const yAxis: any = option.yAxis
+  if ((style.thousand || style.decimals != null) && yAxis) {
+    yAxis.axisLabel = { ...(yAxis.axisLabel || {}), formatter: (v: unknown) => formatNumber(v, style) }
+  }
+  const tooltip: any = option.tooltip
+  if (tooltip && (style.thousand || style.decimals != null)) {
+    const base = Array.isArray(tooltip) ? tooltip[0] : tooltip
+    base.valueFormatter = (v: unknown) => formatNumber(v, style)
+  }
+  const seriesList = Array.isArray(option.series) ? option.series : option.series ? [option.series as any] : []
+  for (const ser of seriesList as any[]) {
+    if (style.showLabel === false && ser.label) ser.label = { ...ser.label, show: false }
+    if (style.thousand || style.decimals != null) {
+      ser.label = { ...(ser.label || {}), formatter: (p: any) => formatNumber(p?.value ?? p, style) }
+    }
+  }
+}
+
 function num(v: any): number | null {
   const n = Number(v)
   return isNaN(n) ? null : n
@@ -654,6 +716,7 @@ async function render() {
       break
   }
   if (option) {
+    applyStyle(option, getStyle())
     chart.setOption(option, true)
   } else {
     chart.clear()
