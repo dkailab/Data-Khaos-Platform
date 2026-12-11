@@ -37,6 +37,8 @@ public class VisualDashboard extends BaseEntity {
     @com.baomidou.mybatisplus.annotation.TableField(exist = false)
     private String adminName;
     @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private String createByName;
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
     private String projectName;
     @com.baomidou.mybatisplus.annotation.TableField(exist = false)
     private String lastEditor;

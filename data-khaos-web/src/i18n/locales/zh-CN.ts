@@ -109,6 +109,9 @@ export default {
     statusOffline: '已下线',
   },
   dbList: {
+    boardName: '分析板名称',
+    resourceAdmin: '资源管理员',
+
     admin: '管理员',
     projectSpace: '项目组空间',
     lastEditor: '末次编辑人',

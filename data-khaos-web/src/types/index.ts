@@ -892,6 +892,7 @@ export interface VisualDashboard {
   createBy?: string
   projectId?: string
   adminName?: string
+  createByName?: string
   projectName?: string
   lastEditor?: string
   collaborators?: string[]

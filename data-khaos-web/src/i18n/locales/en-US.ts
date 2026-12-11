@@ -110,6 +110,9 @@ export default {
     statusOffline: 'Offline',
   },
   dbList: {
+    boardName: 'Board Name',
+    resourceAdmin: 'Resource Admin',
+
     admin: 'Owner',
     projectSpace: 'Project Space',
     lastEditor: 'Last Editor',

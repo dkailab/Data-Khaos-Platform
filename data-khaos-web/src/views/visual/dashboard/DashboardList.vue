@@ -42,9 +42,9 @@
     <!-- 仪表板列表 -->
     <section class="dashboard-section">
       <el-tabs v-model="query.scope" class="scope-tabs" @tab-change="load">
+        <el-tab-pane :label="t('dbList.tabAll')" name="ALL" />
         <el-tab-pane :label="t('dbList.tabOwned')" name="OWNED" />
         <el-tab-pane :label="t('dbList.tabFavorite')" name="FAVORITE" />
-        <el-tab-pane :label="t('dbList.tabAll')" name="ALL" />
       </el-tabs>
 
       <div class="section-header">
@@ -107,51 +107,58 @@
         </div>
       </div>
 
-      <!-- 列表视图 -->
-      <el-table v-else v-loading="loading" :data="list" border stripe style="width: 100%">
-        <el-table-column prop="name" :label="t('dbList.name')" min-width="200">
+      <!-- 列表视图（分析板管理） -->
+      <el-table v-else v-loading="loading" :data="list" border style="width: 100%">
+        <el-table-column label="ID" width="90">
           <template #default="{ row }">
-            <div class="list-name-cell">
-              <div class="list-thumb" :style="getCardStyle(row)"></div>
-              <span>{{ row.name || t('dbList.untitled') }}</span>
-            </div>
+            <span class="mono muted">{{ shortId(row.id) }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="description" :label="t('dbList.description')" min-width="250" show-overflow-tooltip />
-        <el-table-column prop="adminName" :label="t('dbList.admin')" width="110" />
-        <el-table-column prop="projectName" :label="t('dbList.projectSpace')" width="140" show-overflow-tooltip />
-        <el-table-column prop="lastEditor" :label="t('dbList.lastEditor')" width="110" />
-        <el-table-column :label="t('dbList.collaborators')" width="90">
+        <el-table-column prop="name" :label="t('dbList.boardName')" min-width="220" />
+        <el-table-column prop="adminName" :label="t('dbList.resourceAdmin')" width="150">
+          <template #default="{ row }"><span class="user-chip"><i>{{ initial(row.adminName) }}</i>{{ row.adminName }}</span></template>
+        </el-table-column>
+        <el-table-column prop="projectName" :label="t('dbList.projectSpace')" width="160">
           <template #default="{ row }">
-            {{ (row.collaborators || []).join('、') || '—' }}
+            <span v-if="row.projectName && row.projectName !== '-'" class="code-chip">{{ row.projectName }}</span>
+            <span v-else class="muted">未关联</span>
           </template>
         </el-table-column>
-        <el-table-column :label="t('common.status')" width="100">
+        <el-table-column prop="createByName" :label="t('dbList.creator')" width="140">
+          <template #default="{ row }"><span class="user-chip"><i>{{ initial(row.createByName || row.createBy) }}</i>{{ row.createByName || row.createBy }}</span></template>
+        </el-table-column>
+        <el-table-column :label="t('dbList.collaborators')" width="150">
           <template #default="{ row }">
-            <el-tag v-if="row.status === 2" type="success" size="small">{{ t('dbList.online') }}</el-tag>
-            <el-tag v-else type="warning" size="small">{{ t('dbList.draft') }}</el-tag>
+            <span v-if="(row.collaborators || []).length" class="avatar-stack">
+              <span v-for="(c, i) in (row.collaborators || []).slice(0, 3)" :key="c + i" class="avatar">{{ initial(c) }}</span>
+              <span v-if="(row.collaborators || []).length > 3" class="avatar more">+{{ row.collaborators.length - 3 }}</span>
+            </span>
+            <span v-else class="muted">—</span>
           </template>
         </el-table-column>
-        <el-table-column prop="version" :label="t('dbList.version')" width="70" />
-        <el-table-column prop="createBy" :label="t('dbList.creator')" width="120" />
-        <el-table-column prop="updateTime" :label="t('dbList.updateTime')" width="170">
-          <template #default="{ row }">
-            {{ formatTime(row.updateTime || row.createTime) }}
-          </template>
+        <el-table-column prop="lastEditor" :label="t('dbList.lastEditor')" width="140">
+          <template #default="{ row }"><span class="user-chip"><i>{{ initial(row.lastEditor) }}</i>{{ row.lastEditor }}</span></template>
         </el-table-column>
-        <el-table-column :label="t('common.actions')" width="200" fixed="right">
+        <el-table-column :label="t('common.actions')" width="110" fixed="right">
           <template #default="{ row }">
             <el-tooltip :content="isFav(row.id) ? t('dbList.unfavorite') : t('dbList.favorite')" placement="top">
               <el-button link @click.stop="toggleFavorite(row)">
                 <el-icon :size="16"><Star v-if="!isFav(row.id)" /><StarFilled v-else /></el-icon>
               </el-button>
             </el-tooltip>
-            <el-button link type="primary" @click="openEditor(row)">{{ t('common.edit') }}</el-button>
-            <el-button link @click="previewDashboard(row)">{{ t('dbList.preview') }}</el-button>
-            <el-button v-if="row.status !== 2" link type="success" @click="handlePublish(row)">{{ t('dbList.publish') }}</el-button>
-            <el-button v-else link type="warning" @click="handleUnpublish(row)">{{ t('dbList.unpublish') }}</el-button>
-            <el-button link type="warning" @click="openCollab(row)">{{ t('dbList.permission') }}</el-button>
-            <el-button link type="danger" @click="handleDelete(row)">{{ t('common.delete') }}</el-button>
+            <el-dropdown trigger="click" @command="(cmd: string) => runAction(cmd, row)">
+              <el-button link><el-icon><MoreFilled /></el-icon></el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="edit">{{ t('common.edit') }}</el-dropdown-item>
+                  <el-dropdown-item command="preview">{{ t('dbList.preview') }}</el-dropdown-item>
+                  <el-dropdown-item command="perm" divided>{{ t('dbList.permission') }}</el-dropdown-item>
+                  <el-dropdown-item v-if="row.status !== 2" command="publish">{{ t('dbList.publish') }}</el-dropdown-item>
+                  <el-dropdown-item v-else command="unpublish">{{ t('dbList.unpublish') }}</el-dropdown-item>
+                  <el-dropdown-item command="delete" divided>{{ t('common.delete') }}</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
           </template>
         </el-table-column>
       </el-table>
@@ -245,7 +252,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import {
-  CopyDocument, Delete, Edit, Grid, List, More, Plus, Search, Top, Bottom, View,
+  CopyDocument, Delete, Edit, Grid, List, More, MoreFilled, Plus, Search, Star, StarFilled, Top, Bottom, View,
   DataAnalysis, Monitor, PieChart,
 } from '@element-plus/icons-vue'
 import { addCollaborator, createDashboard, dashboardVersions, deleteDashboard, favoriteDashboard, listCollaborators, myFavoriteDashboards, pageDashboards, publishDashboard, removeCollaborator, saveItem, unfavoriteDashboard, unpublishDashboard, updateDashboard } from '@/api/visual'
@@ -289,6 +296,22 @@ async function removeCollab(row: any) {
 }
 
 const favoriteIds = ref<string[]>([])
+function shortId(id?: string): string {
+  if (!id) return '-'
+  return id.length > 5 ? `…${id.slice(-5)}` : id
+}
+function initial(name?: string): string {
+  return name ? name.trim().charAt(0).toUpperCase() : '?'
+}
+function runAction(cmd: string, row: any) {
+  if (cmd === 'edit') openEditor(row)
+  else if (cmd === 'preview') previewDashboard(row)
+  else if (cmd === 'perm') openCollab(row)
+  else if (cmd === 'publish') handlePublish(row)
+  else if (cmd === 'unpublish') handleUnpublish(row)
+  else if (cmd === 'delete') handleDelete(row)
+}
+
 function isFav(id?: string): boolean {
   return !!id && favoriteIds.value.includes(id)
 }
@@ -308,7 +331,7 @@ async function toggleFavorite(row: any) {
 const submitting = ref(false)
 const list = ref<VisualDashboard[]>([])
 const total = ref(0)
-const query = reactive<Record<string, any>>({ current: 1, size: 12, keyword: '', scope: 'OWNED' })
+const query = reactive<Record<string, any>>({ current: 1, size: 12, keyword: '', scope: 'ALL' })
 const viewMode = ref<'grid' | 'list'>('grid')
 
 const dialogVisible = ref(false)
@@ -770,5 +793,23 @@ onMounted(() => {
   .page-header { flex-direction: column; align-items: flex-start; gap: 16px; }
   .template-grid { grid-template-columns: repeat(2, 1fr); }
   .dashboard-grid { grid-template-columns: 1fr; }
+}
+
+.user-chip { display: inline-flex; align-items: center; gap: 6px; }
+.user-chip i {
+  width: 24px; height: 24px; border-radius: 50%; background: var(--el-color-primary-light-8);
+  color: var(--el-color-primary); font-style: normal; font-size: 12px;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.avatar-stack { display: inline-flex; }
+.avatar-stack .avatar {
+  width: 24px; height: 24px; border-radius: 50%; background: var(--el-color-success-light-8);
+  color: var(--el-color-success); font-size: 12px; margin-left: -6px;
+  border: 1px solid #fff; display: inline-flex; align-items: center; justify-content: center;
+}
+.avatar-stack .avatar.more { background: var(--el-fill-color-dark); color: var(--el-text-color-secondary); }
+.code-chip {
+  padding: 1px 8px; border-radius: 4px; background: var(--el-fill-color-light);
+  font-family: ui-monospace, Menlo, monospace; font-size: 12px;
 }
 </style>

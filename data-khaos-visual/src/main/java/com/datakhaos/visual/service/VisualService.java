@@ -206,6 +206,7 @@ public class VisualService {
         for (VisualDashboard row : rows) {
             String createBy = row.getCreateBy();
             row.setAdminName(createBy == null ? "-" : users.getOrDefault(createBy, createBy));
+            row.setCreateByName(row.getAdminName());
             String projectId = row.getProjectId();
             row.setProjectName(projectId == null ? "-" : groups.getOrDefault(projectId, projectId));
             row.setLastEditor(lastEditor.getOrDefault(row.getId(), "-"));
