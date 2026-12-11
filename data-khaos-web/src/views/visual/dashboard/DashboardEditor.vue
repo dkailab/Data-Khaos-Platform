@@ -319,6 +319,41 @@
 
         <!-- 单选组件配置 -->
         <template v-if="selectedItems.length === 1">
+          <!-- 数据集聚合组件（图表工作台保存）：编辑态内直接调整维度/指标并预览 -->
+          <div v-if="isDatasetMode" class="dataset-edit">
+            <ConfigGroup title="数据集">
+              <span class="mono">{{ datasetCode }}</span>
+            </ConfigGroup>
+            <ConfigGroup title="维度">
+              <el-checkbox-group v-model="dcDims">
+                <el-checkbox v-for="f in dsDimFields" :key="f.fieldCode" :value="f.fieldCode">{{ f.fieldName }}</el-checkbox>
+              </el-checkbox-group>
+            </ConfigGroup>
+            <ConfigGroup title="指标与聚合">
+              <div v-for="f in dsMetricFields" :key="f.fieldCode" class="metric-line">
+                <el-checkbox :model-value="dcMetrics.some((m) => m.fieldCode === f.fieldCode)"
+                  @change="(on: boolean) => toggleMetric(f.fieldCode, on)">{{ f.fieldName }}</el-checkbox>
+                <el-select :model-value="dcMetrics.find((m) => m.fieldCode === f.fieldCode)?.aggType"
+                  size="small" style="width: 120px"
+                  @update:model-value="(v: string) => setAgg(f.fieldCode, v)">
+                  <el-option v-for="a in ['SUM','AVG','COUNT','COUNT_DISTINCT','MAX','MIN']" :key="a" :value="a" :label="a" />
+                </el-select>
+              </div>
+            </ConfigGroup>
+            <ConfigGroup title="行数上限">
+              <el-input-number v-model="dcLimit" :min="1" :max="500" size="small" /> 条
+            </ConfigGroup>
+            <div class="btn-row">
+              <el-button size="small" type="primary" plain :loading="dcLoading" @click="runDcPreview">
+                预览数据
+              </el-button>
+              <el-button size="small" type="primary" :loading="dcSaving" @click="saveDatasetItem">应用配置</el-button>
+            </div>
+            <el-table v-if="dcRows.length" :data="dcRows" size="mini" border max-height="260" style="margin-top: 8px">
+              <el-table-column v-for="c in dcColumns" :key="c" :prop="c" :label="c" />
+            </el-table>
+          </div>
+
           <div class="config-tabs">
             <div
               v-for="tab in configTabs"
@@ -561,7 +596,7 @@ import {
   exportOrderDrill, getDashboard, isOrderDashboardItem, itemDrillRequest, listBoards, listDashboardItems,
   publishDashboard, saveItem, updateBoard, updateDashboard, type ItemDrillRequest,
 } from '@/api/visual'
-import { pageDatasets as fetchDatasets } from '@/api/dataset'
+import { pageDatasets as fetchDatasets, queryDatasetChart } from '@/api/dataset'
 import type {
   ChartType, DashboardBoard, DatasetField, ItemDataConfig, ItemStyleConfig, QueryResult,
   VisualDashboard, VisualDashboardItem, VisualDataset,
@@ -730,6 +765,93 @@ const reverseBoardItems = computed(() => [...boardItems.value].reverse())
 const visibleBoardItems = computed(() => boardItems.value.filter((i) => i.visible !== 0))
 
 const selectedItems = computed(() => items.value.filter((i) => selectedIds.value.includes(i.id!)))
+
+/* ---------- 数据集聚合组件（编辑态内配置） ---------- */
+function parseJson(text?: string | null): Record<string, any> {
+  if (!text) return {}
+  try {
+    const v = JSON.parse(text)
+    return v && typeof v === 'object' ? v : {}
+  } catch {
+    return {}
+  }
+}
+const isDatasetMode = computed(() => parseJson(selectedItems.value[0]?.dataConfig).mode === 'DATASET')
+const datasetCode = computed(() => datasets.value.find((d) => d.id === parseJson(selectedItems.value[0]?.dataConfig).datasetId)?.code ?? '-')
+const dsFields = computed(() => datasets.value.find((d) => d.id === parseJson(selectedItems.value[0]?.dataConfig).datasetId)?.fields ?? [])
+const dsDimFields = computed(() => dsFields.value.filter((f) => f.fieldType === 'DIMENSION'))
+const dsMetricFields = computed(() => dsFields.value.filter((f) => f.fieldType === 'METRIC'))
+
+const dcDims = ref<string[]>([])
+const dcMetrics = ref<{ fieldCode: string; aggType: string }[]>([])
+const dcLimit = ref(50)
+const dcLoading = ref(false)
+const dcSaving = ref(false)
+const dcColumns = ref<string[]>([])
+const dcRows = ref<Record<string, unknown>[]>([])
+
+function loadDcFromItem() {
+  const cfg = parseJson(selectedItems.value[0]?.dataConfig)
+  dcDims.value = (cfg.dimensions ?? []).map((d: any) => d.fieldCode)
+  dcMetrics.value = (cfg.metrics ?? []).map((m: any) => ({ fieldCode: m.fieldCode, aggType: m.aggType || 'SUM' }))
+  dcLimit.value = Number(cfg.limit ?? 50)
+  dcColumns.value = []
+  dcRows.value = []
+}
+watch(selectedIds, () => loadDcFromItem(), { immediate: true })
+
+function toggleMetric(code: string, on: boolean) {
+  if (on) dcMetrics.value.push({ fieldCode: code, aggType: 'SUM' })
+  else dcMetrics.value = dcMetrics.value.filter((m) => m.fieldCode !== code)
+}
+function setAgg(code: string, agg: string) {
+  const m = dcMetrics.value.find((x) => x.fieldCode === code)
+  if (m) m.aggType = agg
+}
+
+async function runDcPreview() {
+  const item = selectedItems.value[0]
+  if (!item) return
+  dcLoading.value = true
+  try {
+    const res = await queryDatasetChart({
+      datasetId: String(parseJson(item.dataConfig).datasetId),
+      dimensions: dcDims.value.map((c) => ({ fieldCode: c })),
+      metrics: dcMetrics.value,
+      filters: [],
+      sorts: [],
+      limit: dcLimit.value,
+    })
+    dcColumns.value = (res.result.columns || []).map((c) => c.columnName ?? '').filter(Boolean)
+    dcRows.value = res.result.rows
+  } finally {
+    dcLoading.value = false
+  }
+}
+
+async function saveDatasetItem() {
+  const item = selectedItems.value[0]
+  if (!item) return
+  dcSaving.value = true
+  try {
+    await saveItem({
+      ...(item as any),
+      dataConfig: JSON.stringify({
+        mode: 'DATASET',
+        datasetId: parseJson(item.dataConfig).datasetId,
+        dimensions: dcDims.value.map((c) => ({ fieldCode: c })),
+        metrics: dcMetrics.value,
+        filters: [],
+        sorts: [],
+        limit: dcLimit.value,
+      }),
+    })
+    ElMessage.success('数据集组件配置已更新')
+  } finally {
+    dcSaving.value = false
+  }
+}
+
 const selectionBox = ref<{ x: number; y: number; w: number; h: number } | null>(null)
 const selectionBoxStyle = computed(() => {
   if (!selectionBox.value) return {}
@@ -888,8 +1010,18 @@ async function refreshItem(item: VisualDashboardItem) {
   if (!item.id) return
   loadingItems[item.id] = true
   try {
-    // TODO: 根据数据集和维度指标构建查询
-    if (isOrderDashboardItem(item) || (item.datasourceId && item.querySql)) {
+    const dc = parseJson(item.dataConfig)
+    if (dc?.mode === 'DATASET') {
+      const res = await queryDatasetChart({
+        datasetId: String(dc.datasetId),
+        dimensions: dc.dimensions ?? [],
+        metrics: dc.metrics ?? [],
+        filters: dc.filters ?? [],
+        sorts: dc.sorts ?? [],
+        limit: Number(dc.limit ?? 50),
+      })
+      results[item.id] = { columns: res.result.columns, rows: res.result.rows, rowCount: res.result.rows.length }
+    } else if (isOrderDashboardItem(item) || (item.datasourceId && item.querySql)) {
       results[item.id] = await executeItem(item.id)
     }
   } catch {
@@ -1223,15 +1355,19 @@ const results = reactive<Record<string, QueryResult>>({})
 async function loadAll() {
   dashboard.value = await getDashboard(dashboardId.value)
   boards.value = ((await listBoards(dashboardId.value)) as unknown as DashboardBoard[]) || []
+  items.value = (await listDashboardItems(dashboardId.value)) || []
   if (!boards.value.length) {
-    addBoard()
+    // 已有“无分析板”组件时直接平铺；否则再建默认分析板
+    if (!items.value.some((it) => !it.boardId)) addBoard()
   } else {
     activeBoardId.value = boards.value[0].id
   }
-  items.value = (await listDashboardItems(dashboardId.value)) || []
   // 加载结果
   for (const item of items.value) {
-    if (isOrderDashboardItem(item) || (item.datasourceId && item.querySql)) await refreshItem(item)
+    const dc = parseJson(item.dataConfig)
+    if (dc?.mode === 'DATASET' || isOrderDashboardItem(item) || (item.datasourceId && item.querySql)) {
+      await refreshItem(item)
+    }
   }
 }
 
