@@ -397,4 +397,30 @@ export default {
 
   // ---------- SQL 工具 ----------
   '格式化': 'Format',
+  chart: {
+    title: 'Chart Studio',
+    subtitle: 'Pick dimensions and metrics from published datasets to build charts',
+    market: 'Metric & Dimension Market',
+    config: 'Chart Configuration',
+    dataset: 'Dataset',
+    type: 'Chart Type',
+    dimensions: 'Dimensions',
+    metrics: 'Metrics',
+    filters: 'Filters',
+    field: 'Field',
+    value: 'Value',
+    addFilter: 'Add filter',
+    sort: 'Sort',
+    limit: 'Row Limit',
+    run: 'Build Chart',
+    preview: 'Preview',
+    truncated: 'Result truncated',
+    sql: 'Generated SQL',
+    exportCsv: 'Export CSV',
+    loadFailed: 'Failed to load datasets',
+    queryFailed: 'Chart query failed',
+  },
+
+  // ---------- 图表工作台 ----------
+  '图表工作台': 'Chart Studio',
 }

@@ -88,6 +88,7 @@
 050|migrate-biz-alarm.sql|schema|业务告警规则与事件（延迟/错误率/新鲜度）|-
 051|migrate-query-job-project.sql|schema|查询任务归属项目（query_job.project_id）|-
 052|migrate-gov-zone.sql|schema|跨域分区指标注册与共享授权|-
+053|migrate-chart-studio.sql|schema|图表工作台菜单入口|-
 # ---- 存量升级（新装无需执行）----
 901|upgrade-workflow-dolphinscheduler.sql|upgrade|存量 MySQL 卷升级 DolphinScheduler 绑定
 # ---- 一次性修复 ----

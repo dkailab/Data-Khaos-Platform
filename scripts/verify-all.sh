@@ -93,6 +93,9 @@ run_script verify-cross-domain 300 bash scripts/verify-cross-domain.sh
 section "3.8/5 项目隔离（IAM-01）"
 run_script verify-project-isolation 300 bash scripts/verify-project-isolation.sh
 
+section "3.7/5 图表工作台（指标维度市场）"
+run_script verify-chart-builder 300 bash scripts/verify-chart-builder.sh
+
 section "3.9/5 Flink DML 与告警通知"
 run_script verify-flink-dml-types 300 bash scripts/verify-flink-dml-types.sh
 run_script verify-flink-alert-notify 300 bash scripts/verify-flink-alert-notify.sh

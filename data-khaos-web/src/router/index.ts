@@ -254,6 +254,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '图表绘制' },
       },
       {
+        path: 'visual/chart-studio',
+        name: 'VisualChartStudio',
+        component: () => import('@/views/visual/chart/ChartStudio.vue'),
+        meta: { title: '图表工作台' },
+      },
+      {
         path: 'visual/adhoc',
         name: 'VisualAdhoc',
         component: () => import('@/views/visual/adhoc/AdhocWorkbench.vue'),
