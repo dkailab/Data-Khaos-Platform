@@ -65,6 +65,27 @@ R2=$(query_chart "$BODY2")
 R3=$(query_chart "{\"datasetId\":\"$DS_ID\",\"dimensions\":[{\"fieldCode\":\"not_a_field\"}],\"metrics\":[],\"limit\":5}")
 [ "$(code_of "$R3")" != "0" ] && ok "未定义字段被拒绝（白名单生效）" || bad "非法字段未被拒: $R3"
 
+echo "-- 保存为看板组件 --"
+NEW_DASH=$(curl -s -X POST "$BASE/api/visual/dashboard" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d "{\"name\":\"图表工作台验收看板\",\"status\":1}")
+DASH_ID=$(printf '%s' "$NEW_DASH" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("data") or "")')
+[ -n "$DASH_ID" ] && ok "新建看板成功（${DASH_ID}）" || bad "新建看板失败: $NEW_DASH"
+ITEM_BODY=$(python3 -c '
+import json,sys
+q=json.loads(sys.argv[1]); did=sys.argv[2]
+req=q.get("data") or {}
+print(json.dumps({"id":"it_chart_test_01","dashboardId":did,"title":"图表工作台测试组件",
+ "chartType":"BAR","dataConfig":json.dumps({"datasetId":sys.argv[3],"dimensions":[],"metrics":[]}),
+ "posX":0,"posY":0,"width":8,"height":6},ensure_ascii=False))
+' "$R1" "$DASH_ID" "$DS_ID")
+ITEM_RESP=$(curl -s -X POST "$BASE/api/visual/item" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' --data-binary "$ITEM_BODY")
+[ "$(code_of "$ITEM_RESP")" = "0" ] && ok "组件保存成功" || bad "组件保存失败: $ITEM_RESP"
+ITEMS=$(curl -s "$BASE/api/visual/dashboard/$DASH_ID/items" -H "Authorization: Bearer $TOKEN")
+printf '%s' "$ITEMS" | grep -q "it_chart_test_01" && ok "看板组件可见" || bad "组件未出现在看板"
+
+if [ -n "$DASH_ID" ]; then curl -s -X DELETE "$BASE/api/visual/dashboard/$DASH_ID" -H "Authorization: Bearer $TOKEN" >/dev/null; fi
+
 echo
 echo "检查项 $((PASS+FAIL))，通过 ${PASS}，失败 ${FAIL}，结果 $([ "$FAIL" -eq 0 ] && echo PASS || echo FAIL)"
 [ "$FAIL" -eq 0 ]

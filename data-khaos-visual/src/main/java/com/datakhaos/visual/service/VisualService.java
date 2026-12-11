@@ -292,7 +292,8 @@ public class VisualService {
         if (StrUtil.isBlank(item.getChartType())) {
             item.setChartType("TABLE");
         }
-        if (StrUtil.isBlank(item.getId())) {
+        // upsert：前端保存图表时携带稳定 ID，重复保存不产生副本
+        if (StrUtil.isBlank(item.getId()) || itemMapper.selectById(item.getId()) == null) {
             itemMapper.insert(item);
         } else {
             itemMapper.updateById(item);

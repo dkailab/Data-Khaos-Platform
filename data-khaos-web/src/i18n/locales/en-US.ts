@@ -419,6 +419,14 @@ export default {
     exportCsv: 'Export CSV',
     loadFailed: 'Failed to load datasets',
     queryFailed: 'Chart query failed',
+    saveToDashboard: 'Save as Dashboard Item',
+    existingDashboard: 'Into existing dashboard',
+    newDashboard: 'New dashboard',
+    pickDashboard: 'Select a dashboard',
+    dashboardNameRequired: 'Dashboard name is required',
+    save: 'Save',
+    saved: 'Saved to dashboard (draft)',
+    saveFailed: 'Save failed',
   },
 
   // ---------- 图表工作台 ----------

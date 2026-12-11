@@ -244,5 +244,13 @@ export default {
     exportCsv: '导出 CSV',
     loadFailed: '加载数据集失败',
     queryFailed: '图表查询失败',
+    saveToDashboard: '保存为看板组件',
+    existingDashboard: '存到已有看板',
+    newDashboard: '新建看板',
+    pickDashboard: '请选择看板',
+    dashboardNameRequired: '请填写看板名称',
+    save: '保存',
+    saved: '已保存到看板（草稿，可在看板中查看）',
+    saveFailed: '保存失败',
   },
 }

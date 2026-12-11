@@ -2,6 +2,7 @@
 import { computed, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
+import { createDashboard, pageDashboards, saveItem } from '@/api/visual'
 import {
   listPublishedDatasets,
   queryDatasetChart,
@@ -27,6 +28,7 @@ const sortDirection = ref<'ASC' | 'DESC'>('DESC')
 const limit = ref(50)
 const loading = ref(false)
 const result = ref<DatasetChartQueryResult | null>(null)
+const lastRequest = ref<Record<string, unknown> | null>(null)
 
 const dataset = computed(() => datasets.value.find((d) => d.id === selectedId.value))
 const fields = computed<DatasetField[]>(() => dataset.value?.fields ?? [])
@@ -67,10 +69,82 @@ async function run() {
       limit: limit.value,
     })
     result.value = res
+    lastRequest.value = {
+      datasetId: selectedId.value,
+      dimensions: dimensions.value.filter(Boolean).map((code) => ({ fieldCode: code })),
+      metrics: metrics.value.filter((m) => m.fieldCode),
+      filters: filters.filter((f) => f.fieldCode && f.value !== '').map((f) => ({ fieldCode: f.fieldCode, operator: f.operator, values: [f.value] })),
+      sorts: sortField.value ? [{ fieldCode: sortField.value, direction: sortDirection.value }] : [],
+      limit: limit.value,
+    }
   } catch (e: any) {
     ElMessage.error(e?.message || t('chart.queryFailed'))
   } finally {
     loading.value = false
+  }
+}
+
+const saveDialog = ref(false)
+const saveMode = ref<'existing' | 'new'>('existing')
+const dashboards = ref<{ id: string; name: string }[]>([])
+const targetDashboard = ref('')
+const newDashboardName = ref('')
+const saving = ref(false)
+
+async function openSave() {
+  saveDialog.value = true
+  try {
+    const page = await pageDashboards({ current: 1, size: 100 })
+    dashboards.value = (page.records ?? []).map((d: any) => ({ id: d.id, name: d.name }))
+  } catch {
+    dashboards.value = []
+  }
+}
+
+async function saveToDashboard() {
+  if (!result.value || !selectedId.value || saving.value) return
+  saving.value = true
+  try {
+    let dashboardId = targetDashboard.value
+    if (saveMode.value === 'new') {
+      if (!newDashboardName.value.trim()) {
+        ElMessage.warning(t('chart.dashboardNameRequired'))
+        return
+      }
+      dashboardId = await createDashboard({ name: newDashboardName.value.trim(), status: 1 } as any)
+    }
+    if (!dashboardId) {
+      ElMessage.warning(t('chart.pickDashboard'))
+      return
+    }
+    const req = lastRequest.value ?? {}
+    const dataConfig = JSON.stringify({
+      datasetId: selectedId.value,
+      dimensions: req.dimensions,
+      metrics: req.metrics,
+      filters: req.filters,
+      sorts: req.sorts,
+      limit: req.limit,
+    })
+    await saveItem({
+      id: crypto.randomUUID(),
+      dashboardId,
+      title: `${dataset.value?.name ?? ''} · ${metrics.value.map((m) => m.fieldCode).join('/')}`,
+      chartType: chartType.value,
+      dataConfig,
+      posX: 0,
+      posY: 0,
+      width: 8,
+      height: 6,
+      zIndex: 1,
+      visible: 1,
+    } as any)
+    ElMessage.success(t('chart.saved'))
+    saveDialog.value = false
+  } catch (e: any) {
+    ElMessage.error(e?.message || t('chart.saveFailed'))
+  } finally {
+    saving.value = false
   }
 }
 
@@ -186,6 +260,7 @@ load()
 
             <el-button type="primary" :loading="loading" @click="run">{{ t('chart.run') }}</el-button>
             <el-button v-if="result" @click="exportCsv">{{ t('chart.exportCsv') }}</el-button>
+            <el-button v-if="result" type="primary" plain @click="openSave">{{ t('chart.saveToDashboard') }}</el-button>
           </el-form>
         </el-card>
 
@@ -212,6 +287,24 @@ load()
       </el-col>
     </el-row>
   </section>
+
+      <el-dialog v-model="saveDialog" :title="t('chart.saveToDashboard')" width="480px" append-to-body>
+        <el-radio-group v-model="saveMode">
+          <el-radio value="existing">{{ t('chart.existingDashboard') }}</el-radio>
+          <el-radio value="new">{{ t('chart.newDashboard') }}</el-radio>
+        </el-radio-group>
+        <el-select v-if="saveMode === 'existing'" v-model="targetDashboard" style="width: 100%; margin-top: 12px"
+          :placeholder="t('chart.pickDashboard')">
+          <el-option v-for="d in dashboards" :key="d.id" :value="d.id" :label="d.name" />
+        </el-select>
+        <el-input v-else v-model="newDashboardName" style="margin-top: 12px"
+          :placeholder="t('chart.dashboardNameRequired')" maxlength="200" />
+        <template #footer>
+          <el-button @click="saveDialog = false">{{ t('common.cancel') }}</el-button>
+          <el-button type="primary" :loading="saving" @click="saveToDashboard">{{ t('chart.save') }}</el-button>
+        </template>
+      </el-dialog>
+
 </template>
 
 <style scoped>
