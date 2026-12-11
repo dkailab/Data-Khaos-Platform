@@ -53,7 +53,7 @@ python3 examples/realtime-orders/verify.py --multi-table
 
 两张表由同一个 CDC 作业采集，使用显式列投影和 Kafka topic 映射。退款现态以 `refund_id` 和 `change_version` 收敛，同版本删除优先。加列用例在退款源表新增可空的 `review_note`，继续比对退款金额和版本，并检查 Kafka 的已发布字段仍符合契约。[双表配置](../../examples/realtime-orders/orders-multitable-cdc.yaml) · [退款 Flink SQL](../../examples/realtime-orders/refunds.sql) · [Flink CDC Kafka 路由](https://nightlies.apache.org/flink/flink-cdc-docs-release-3.6/docs/connectors/pipeline-connectors/kafka/)
 
-恢复用例在 TaskManager 停止时分别提交订单和退款变更，核对 CDC、订单数仓和退款明细三个作业的已恢复检查点，再逐键比较源表和目标。最后删除退款契约中的 `reason` 并更新一笔退款。Flink CDC 3.6.0 在处理这笔更新时因旧投影而进入重试。脚本核对 MySQL 列元数据、Flink 异常以及前后的 Kafka 偏移和下游结果，输出 `CDC_SCHEMA_CHANGE_BLOCKED`。样例 JSON 包含作业 ID、源表、列、操作和引擎证据。平台告警接入及其他 DDL 类型属于后续生产验证。 [Flink CDC 结构演进](https://nightlies.apache.org/flink/flink-cdc-docs-release-3.6/docs/core-concept/schema-evolution/)
+恢复用例在 TaskManager 停止时分别提交订单和退款变更，核对 CDC、订单数仓和退款明细三个作业的已恢复检查点，再逐键比较源表和目标。最后删除退款契约中的 `reason` 并更新一笔退款。Flink CDC 3.6.0 在处理这笔更新时因旧投影而进入重试。脚本核对 MySQL 列元数据、Flink 异常以及前后的 Kafka 偏移和下游结果，输出 `CDC_SCHEMA_CHANGE_BLOCKED`。样例 JSON 包含作业 ID、源表、列、操作和引擎证据。2026-12-10 本机复验（自带 MySQL/Kafka/Flink，无外部集群）：`--multi-table` 全绿——双表路由、加列兼容（`review_note` 继续消费）、破坏性删列被阻断并输出 `CDC_SCHEMA_CHANGE_BLOCKED` 引擎证据、TaskManager 停止后三作业检查点恢复且逐键对齐。 [Flink CDC 结构演进](https://nightlies.apache.org/flink/flink-cdc-docs-release-3.6/docs/core-concept/schema-evolution/)
 
 ### 持续负载与恢复
 
