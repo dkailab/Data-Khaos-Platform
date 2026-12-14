@@ -141,51 +141,171 @@
           </div>
         </div>
 
-        <!-- 数据集字段池 -->
+        <!-- 数据：指标/维度与数据配置（左侧统一维护） -->
         <div v-show="leftTab === 'dataset'" class="panel-content dataset-panel">
-          <div class="dataset-selector">
-            <el-select
-              v-model="selectedDatasetId"
-              size="small"
-              filterable
-              placeholder="选择数据集"
-              style="width: 100%"
-              @change="onDatasetChange"
-            >
-              <el-option v-for="ds in datasets" :key="ds.id" :label="ds.name" :value="ds.id" />
-            </el-select>
-          </div>
-          <div v-if="activeDataset" class="field-pool">
-            <div class="pool-group">
-              <div class="pool-group-title"><el-icon><Menu /></el-icon> 维度</div>
-              <div
-                v-for="f in dimensionFields"
-                :key="f.fieldCode"
-                class="field-item dimension"
-                draggable="true"
-                @dragstart="onFieldDragStart($event, f, 'DIMENSION')"
+          <template v-if="selectedItems.length === 1">
+            <!-- 数据集聚合组件（图表工作台保存）：编辑态内直接调整维度/指标并预览 -->
+            <div v-if="isDatasetMode" class="dataset-edit">
+              <ConfigGroup title="数据集">
+                <el-select v-model="dcDatasetId" size="small" filterable style="width: 100%" :placeholder="t('chart.dataset')">
+                  <el-option v-for="ds in datasets" :key="ds.id" :label="ds.name" :value="ds.id" />
+                </el-select>
+              </ConfigGroup>
+              <ConfigGroup title="维度">
+                <el-checkbox-group v-model="dcDims">
+                  <el-checkbox v-for="f in dsDimFields" :key="f.fieldCode" :value="f.fieldCode">{{ f.fieldName }}</el-checkbox>
+                </el-checkbox-group>
+              </ConfigGroup>
+              <ConfigGroup title="指标与聚合">
+                <div v-for="f in dsMetricFields" :key="f.fieldCode" class="metric-line">
+                  <el-checkbox :model-value="dcMetrics.some((m) => m.fieldCode === f.fieldCode)"
+                    @change="(on: boolean) => toggleMetric(f.fieldCode, on)">{{ f.fieldName }}</el-checkbox>
+                  <el-select :model-value="dcMetrics.find((m) => m.fieldCode === f.fieldCode)?.aggType"
+                    size="small" style="width: 120px"
+                    @update:model-value="(v: string) => setAgg(f.fieldCode, v)">
+                    <el-option v-for="a in ['SUM','AVG','COUNT','COUNT_DISTINCT','MAX','MIN']" :key="a" :value="a" :label="a" />
+                  </el-select>
+                </div>
+              </ConfigGroup>
+              <ConfigGroup title="行数上限">
+                <el-input-number v-model="dcLimit" :min="1" :max="500" size="small" /> 条
+              </ConfigGroup>
+              <div class="btn-row">
+                <el-button size="small" type="primary" plain :loading="dcLoading" @click="runDcPreview">
+                  预览数据
+                </el-button>
+                <el-button size="small" type="primary" :loading="dcSaving" @click="saveDatasetItem">应用配置</el-button>
+              </div>
+              <el-table v-if="dcRows.length" :data="dcRows" size="mini" border max-height="260" style="margin-top: 8px">
+                <el-table-column v-for="c in dcColumns" :key="c" :prop="c" :label="c" />
+              </el-table>
+            </div>
+            <!-- 普通组件：数据源 / 维度 / 指标 / 筛选器 -->
+            <template v-else>
+              <div class="data-panel-caption">
+                <el-icon><DataAnalysis /></el-icon>
+                <span>{{ selectedItems[0].title || getDefaultTitle(selectedItems[0].chartType) }}</span>
+              </div>
+              <ConfigGroup title="数据源">
+                <ConfigRow label="数据集">
+                  <el-select v-model="dataConfig.datasetId" size="small" filterable style="width: 100%" @change="onDatasetSelectChange">
+                    <el-option v-for="ds in datasets" :key="ds.id" :label="ds.name" :value="ds.id" />
+                  </el-select>
+                </ConfigRow>
+                <ConfigRow label="自定义SQL">
+                  <el-switch v-model="dataConfig.useCustomSql" size="small" />
+                </ConfigRow>
+                <ConfigRow v-if="dataConfig.useCustomSql" label="SQL">
+                  <el-input v-model="dataConfig.customSql" type="textarea" :rows="4" size="small" placeholder="SELECT ..." />
+                </ConfigRow>
+                <ConfigRow label="数据限制">
+                  <el-input-number v-model="dataConfig.limit" :min="1" :max="10000" size="small" /> 条
+                </ConfigRow>
+              </ConfigGroup>
+              <ConfigGroup title="维度 (X轴/类别)">
+                <div class="field-config-list">
+                  <div v-for="(dim, di) in dataConfig.dimensions" :key="di" class="field-config-item">
+                    <el-select v-model="dim.fieldCode" size="small" style="flex:1" allow-create>
+                      <el-option v-for="f in availableDimensionFields" :key="f.fieldCode" :label="f.fieldName" :value="f.fieldCode" />
+                    </el-select>
+                    <el-select v-model="dim.sort" size="small" style="width:70px">
+                      <el-option label="默认" value="" />
+                      <el-option label="升序" value="ASC" />
+                      <el-option label="降序" value="DESC" />
+                    </el-select>
+                    <el-button :icon="Delete" link size="small" type="danger" @click="dataConfig.dimensions!.splice(di, 1)" />
+                  </div>
+                </div>
+                <el-button :icon="Plus" size="small" link @click="addDimension">添加维度</el-button>
+              </ConfigGroup>
+              <ConfigGroup title="指标 (Y轴/值)">
+                <div class="field-config-list">
+                  <div v-for="(m, mi) in dataConfig.metrics" :key="mi" class="field-config-item">
+                    <el-select v-model="m.fieldCode" size="small" style="flex:1" allow-create>
+                      <el-option v-for="f in availableMetricFields" :key="f.fieldCode" :label="f.fieldName" :value="f.fieldCode" />
+                    </el-select>
+                    <el-select v-model="m.aggType" size="small" style="width:80px">
+                      <el-option label="求和" value="SUM" />
+                      <el-option label="平均" value="AVG" />
+                      <el-option label="计数" value="COUNT" />
+                      <el-option label="去重" value="COUNT_DISTINCT" />
+                      <el-option label="最大" value="MAX" />
+                      <el-option label="最小" value="MIN" />
+                    </el-select>
+                    <el-button :icon="Delete" link size="small" type="danger" @click="dataConfig.metrics!.splice(mi, 1)" />
+                  </div>
+                </div>
+                <el-button :icon="Plus" size="small" link @click="addMetric">添加指标</el-button>
+              </ConfigGroup>
+              <ConfigGroup title="筛选器">
+                <div v-for="(f, fi) in dataConfig.filters" :key="fi" class="filter-item">
+                  <el-input v-model="f.fieldCode" size="small" placeholder="字段编码" style="width:100px" />
+                  <el-select v-model="f.operator" size="small" style="width:90px">
+                    <el-option label="等于" value="EQ" />
+                    <el-option label="不等于" value="NE" />
+                    <el-option label="大于" value="GT" />
+                    <el-option label="小于" value="LT" />
+                    <el-option label="包含" value="IN" />
+                    <el-option label="区间" value="BETWEEN" />
+                  </el-select>
+                  <el-input v-model="f.values" size="small" placeholder="值(逗号分隔)" style="flex:1" />
+                  <el-button :icon="Delete" link size="small" type="danger" @click="dataConfig.filters!.splice(fi, 1)" />
+                </div>
+                <el-button :icon="Plus" size="small" link @click="addFilter">添加筛选器</el-button>
+              </ConfigGroup>
+            </template>
+          </template>
+
+          <div class="dataset-pool-block">
+            <div class="dataset-pool-title">数据集字段</div>
+            <div class="dataset-selector">
+              <el-select
+                v-model="selectedDatasetId"
+                size="small"
+                filterable
+                placeholder="选择数据集"
+                style="width: 100%"
+                @change="onDatasetChange"
               >
-                <el-icon><Files /></el-icon>
-                <span>{{ f.fieldName }}</span>
-                <span class="field-code">{{ f.fieldCode }}</span>
+                <el-option v-for="ds in datasets" :key="ds.id" :label="ds.name" :value="ds.id" />
+              </el-select>
+            </div>
+            <div v-if="activeDataset" class="field-pool">
+              <div class="pool-group">
+                <div class="pool-group-title"><el-icon><Menu /></el-icon> 维度</div>
+                <div
+                  v-for="f in dimensionFields"
+                  :key="f.fieldCode"
+                  class="field-item dimension"
+                  draggable="true"
+                  title="点击添加到选中组件"
+                  @dragstart="onFieldDragStart($event, f, 'DIMENSION')"
+                  @click="applyFieldToSelected(f, 'DIMENSION')"
+                >
+                  <el-icon><Files /></el-icon>
+                  <span>{{ f.fieldName }}</span>
+                  <span class="field-code">{{ f.fieldCode }}</span>
+                </div>
+              </div>
+              <div class="pool-group">
+                <div class="pool-group-title"><el-icon><TrendCharts /></el-icon> 指标</div>
+                <div
+                  v-for="f in metricFields"
+                  :key="f.fieldCode"
+                  class="field-item metric"
+                  draggable="true"
+                  title="点击添加到选中组件"
+                  @dragstart="onFieldDragStart($event, f, 'METRIC')"
+                  @click="applyFieldToSelected(f, 'METRIC')"
+                >
+                  <el-icon><DataLine /></el-icon>
+                  <span>{{ f.fieldName }}</span>
+                  <span class="field-code">{{ f.fieldCode }}</span>
+                </div>
               </div>
             </div>
-            <div class="pool-group">
-              <div class="pool-group-title"><el-icon><TrendCharts /></el-icon> 指标</div>
-              <div
-                v-for="f in metricFields"
-                :key="f.fieldCode"
-                class="field-item metric"
-                draggable="true"
-                @dragstart="onFieldDragStart($event, f, 'METRIC')"
-              >
-                <el-icon><DataLine /></el-icon>
-                <span>{{ f.fieldName }}</span>
-                <span class="field-code">{{ f.fieldCode }}</span>
-              </div>
-            </div>
+            <el-empty v-else description="请先选择数据集" :image-size="60" />
           </div>
-          <el-empty v-else description="请先选择数据集" :image-size="60" />
         </div>
 
         <!-- 图层管理 -->
@@ -328,118 +448,12 @@
           </div>
         </template>
 
-        <!-- 单选组件配置 -->
+        <!-- 单选组件：右侧只放样式（指标/维度等数据配置统一在左侧） -->
         <template v-if="selectedItems.length === 1">
-          <!-- 数据集聚合组件（图表工作台保存）：编辑态内直接调整维度/指标并预览 -->
-          <div v-if="isDatasetMode" class="dataset-edit">
-            <ConfigGroup title="数据集">
-              <el-select v-model="dcDatasetId" size="small" filterable style="width: 100%" :placeholder="t('chart.dataset')">
-                <el-option v-for="ds in datasets" :key="ds.id" :label="ds.name" :value="ds.id" />
-              </el-select>
-            </ConfigGroup>
-            <ConfigGroup title="维度">
-              <el-checkbox-group v-model="dcDims">
-                <el-checkbox v-for="f in dsDimFields" :key="f.fieldCode" :value="f.fieldCode">{{ f.fieldName }}</el-checkbox>
-              </el-checkbox-group>
-            </ConfigGroup>
-            <ConfigGroup title="指标与聚合">
-              <div v-for="f in dsMetricFields" :key="f.fieldCode" class="metric-line">
-                <el-checkbox :model-value="dcMetrics.some((m) => m.fieldCode === f.fieldCode)"
-                  @change="(on: boolean) => toggleMetric(f.fieldCode, on)">{{ f.fieldName }}</el-checkbox>
-                <el-select :model-value="dcMetrics.find((m) => m.fieldCode === f.fieldCode)?.aggType"
-                  size="small" style="width: 120px"
-                  @update:model-value="(v: string) => setAgg(f.fieldCode, v)">
-                  <el-option v-for="a in ['SUM','AVG','COUNT','COUNT_DISTINCT','MAX','MIN']" :key="a" :value="a" :label="a" />
-                </el-select>
-              </div>
-            </ConfigGroup>
-            <ConfigGroup title="行数上限">
-              <el-input-number v-model="dcLimit" :min="1" :max="500" size="small" /> 条
-            </ConfigGroup>
-            <div class="btn-row">
-              <el-button size="small" type="primary" plain :loading="dcLoading" @click="runDcPreview">
-                预览数据
-              </el-button>
-              <el-button size="small" type="primary" :loading="dcSaving" @click="saveDatasetItem">应用配置</el-button>
-            </div>
-            <el-table v-if="dcRows.length" :data="dcRows" size="mini" border max-height="260" style="margin-top: 8px">
-              <el-table-column v-for="c in dcColumns" :key="c" :prop="c" :label="c" />
-            </el-table>
-          </div>
-
           <div class="config-tabs">
-            <div
-              v-for="tab in configTabs"
-              :key="tab.key"
-              class="config-tab"
-              :class="{ active: configTab === tab.key }"
-              @click="configTab = tab.key"
-            >
-              <el-icon><component :is="tab.icon" /></el-icon>
-              {{ tab.label }}
-            </div>
+            <div class="config-tab active"><el-icon><Setting /></el-icon> 样式</div>
           </div>
-
-          <!-- 数据配置 -->
-          <div v-show="configTab === 'data'" class="config-content">
-            <ConfigGroup title="数据源">
-              <ConfigRow label="数据集">
-                <el-select v-model="dataConfig.datasetId" size="small" filterable style="width: 100%" @change="onDatasetSelectChange">
-                  <el-option v-for="ds in datasets" :key="ds.id" :label="ds.name" :value="ds.id" />
-                </el-select>
-              </ConfigRow>
-              <ConfigRow label="自定义SQL">
-                <el-switch v-model="dataConfig.useCustomSql" size="small" />
-              </ConfigRow>
-              <ConfigRow v-if="dataConfig.useCustomSql" label="SQL">
-                <el-input v-model="dataConfig.customSql" type="textarea" :rows="4" size="small" placeholder="SELECT ..." />
-              </ConfigRow>
-              <ConfigRow label="数据限制">
-                <el-input-number v-model="dataConfig.limit" :min="1" :max="10000" size="small" /> 条
-              </ConfigRow>
-            </ConfigGroup>
-
-            <!-- 维度配置 -->
-            <ConfigGroup title="维度 (X轴/类别)">
-              <div class="field-config-list">
-                <div v-for="(dim, di) in dataConfig.dimensions" :key="di" class="field-config-item">
-                  <el-icon class="drag-dot">⋮⋮</el-icon>
-                  <el-select v-model="dim.fieldCode" size="small" style="flex:1" allow-create>
-                    <el-option v-for="f in availableDimensionFields" :key="f.fieldCode" :label="f.fieldName" :value="f.fieldCode" />
-                  </el-select>
-                  <el-select v-model="dim.sort" size="small" style="width:70px">
-                    <el-option label="默认" value="" />
-                    <el-option label="升序" value="ASC" />
-                    <el-option label="降序" value="DESC" />
-                  </el-select>
-                  <el-button :icon="Delete" link size="small" type="danger" @click="dataConfig.dimensions!.splice(di, 1)" />
-                </div>
-              </div>
-              <el-button :icon="Plus" size="small" link @click="addDimension">添加维度</el-button>
-            </ConfigGroup>
-
-            <!-- 指标配置 -->
-            <ConfigGroup title="指标 (Y轴/值)">
-              <div class="field-config-list">
-                <div v-for="(m, mi) in dataConfig.metrics" :key="mi" class="field-config-item">
-                  <el-icon class="drag-dot">⋮⋮</el-icon>
-                  <el-select v-model="m.fieldCode" size="small" style="flex:1" allow-create>
-                    <el-option v-for="f in availableMetricFields" :key="f.fieldCode" :label="f.fieldName" :value="f.fieldCode" />
-                  </el-select>
-                  <el-select v-model="m.aggType" size="small" style="width:80px">
-                    <el-option label="求和" value="SUM" />
-                    <el-option label="平均" value="AVG" />
-                    <el-option label="计数" value="COUNT" />
-                    <el-option label="去重" value="COUNT_DISTINCT" />
-                    <el-option label="最大" value="MAX" />
-                    <el-option label="最小" value="MIN" />
-                  </el-select>
-                  <el-button :icon="Delete" link size="small" type="danger" @click="dataConfig.metrics!.splice(mi, 1)" />
-                </div>
-              </div>
-              <el-button :icon="Plus" size="small" link @click="addMetric">添加指标</el-button>
-            </ConfigGroup>
-
+          <div class="config-content">
             <!-- 图表类型 -->
             <ConfigGroup title="图表类型">
               <div class="chart-type-grid">
@@ -455,10 +469,6 @@
                 </div>
               </div>
             </ConfigGroup>
-          </div>
-
-          <!-- 样式配置 -->
-          <div v-show="configTab === 'style'" class="config-content">
             <ConfigGroup title="标题">
               <ConfigRow label="显示标题"><el-switch v-model="styleConfig.title!.show" size="small" /></ConfigRow>
               <ConfigRow label="标题文字"><el-input v-model="styleConfig.title!.text" size="small" /></ConfigRow>
@@ -509,34 +519,6 @@
                 </el-select>
               </ConfigRow>
               <ConfigRow label="小数位"><el-input-number v-model="styleConfig.decimalDigits" :min="0" :max="6" size="small" /></ConfigRow>
-            </ConfigGroup>
-          </div>
-
-          <!-- 过滤配置 -->
-          <div v-show="configTab === 'filter'" class="config-content">
-            <ConfigGroup title="数据过滤">
-              <div v-for="(f, fi) in dataConfig.filters" :key="fi" class="filter-item">
-                <el-input v-model="f.fieldCode" size="small" placeholder="字段编码" style="width:100px" />
-                <el-select v-model="f.operator" size="small" style="width:90px">
-                  <el-option label="等于" value="EQ" />
-                  <el-option label="不等于" value="NE" />
-                  <el-option label="大于" value="GT" />
-                  <el-option label="小于" value="LT" />
-                  <el-option label="包含" value="IN" />
-                  <el-option label="区间" value="BETWEEN" />
-                </el-select>
-                <el-input v-model="f.values" size="small" placeholder="值(逗号分隔)" style="flex:1" />
-                <el-button :icon="Delete" link size="small" type="danger" @click="dataConfig.filters!.splice(fi, 1)" />
-              </div>
-              <el-button :icon="Plus" size="small" link @click="addFilter">添加过滤条件</el-button>
-            </ConfigGroup>
-            <ConfigGroup title="范围">
-              <ConfigRow label="数据范围">
-                <el-radio-group v-model="filterScope" size="small">
-                  <el-radio value="current">仅当前组件</el-radio>
-                  <el-radio value="board">整个分析板</el-radio>
-                </el-radio-group>
-              </ConfigRow>
             </ConfigGroup>
           </div>
         </template>
@@ -705,6 +687,7 @@ const metricFields = computed(() => (activeDataset.value?.fields || []).filter((
 async function loadDatasets() {
   const r = await fetchDatasets({ current: 1, size: 100 })
   datasets.value = r.records || []
+  if (!selectedDatasetId.value && datasets.value.length) selectedDatasetId.value = datasets.value[0].id ?? ''
 }
 
 function onDatasetChange() { /* dataset fields updated via computed */ }
@@ -751,19 +734,12 @@ const items = ref<(VisualDashboardItem)[]>([])
 const selectedIds = ref<string[]>([])
 const dragCompType = ref('')
 const componentSearch = ref('')
-const configTab = ref('data')
 const leftTab = ref('components')
-const filterScope = ref('current')
 
 const leftTabs = [
   { key: 'components', label: '图表', icon: Grid },
-  { key: 'dataset', label: '数据集', icon: Menu },
+  { key: 'dataset', label: '数据', icon: Menu },
   { key: 'layers', label: '图层', icon: Files },
-]
-const configTabs = [
-  { key: 'data', label: '数据', icon: DataAnalysis },
-  { key: 'style', label: '样式', icon: Setting },
-  { key: 'filter', label: '过滤', icon: Files },
 ]
 
 /* ============ 计算属性 ============ */
@@ -928,6 +904,37 @@ const defaultStyleConfig = (): ItemStyleConfig => ({ title: { show: true, text: 
 const dataConfig = reactive<ItemDataConfig>(defaultDataConfig())
 const styleConfig = reactive<ItemStyleConfig>(defaultStyleConfig())
 
+/* 配置面板与当前单选组件双向同步：面板修改实时回写到 item，避免保存时覆盖其它组件 */
+let configSyncing = false
+function loadConfigFromItem(item: VisualDashboardItem) {
+  configSyncing = true
+  const parsedData = parseJson(item.dataConfig)
+  const parsedStyle = parseJson(item.styleConfig)
+  const d = defaultDataConfig()
+  const s = defaultStyleConfig()
+  Object.keys(dataConfig).forEach((k) => delete (dataConfig as any)[k])
+  Object.assign(dataConfig, d, parsedData)
+  Object.keys(styleConfig).forEach((k) => delete (styleConfig as any)[k])
+  Object.assign(styleConfig, {
+    ...s,
+    ...parsedStyle,
+    title: { ...(s.title || {}), ...(parsedStyle.title || {}) },
+    legend: { ...(s.legend || {}), ...(parsedStyle.legend || {}) },
+  })
+  nextTick(() => { configSyncing = false })
+}
+function syncConfigToItem() {
+  if (configSyncing || selectedItems.value.length !== 1) return
+  const item = selectedItems.value[0]
+  if (item.locked) return
+  const d = JSON.stringify(dataConfig)
+  if (d !== item.dataConfig) item.dataConfig = d
+  const st = JSON.stringify(styleConfig)
+  if (st !== item.styleConfig) item.styleConfig = st
+}
+watch(dataConfig, syncConfigToItem, { deep: true })
+watch(styleConfig, syncConfigToItem, { deep: true })
+
 const availableDimensionFields = computed(() => dimensionFields.value)
 const availableMetricFields = computed(() => metricFields.value)
 
@@ -1036,6 +1043,34 @@ function onFieldDragStart(e: DragEvent, field: DatasetField, _fieldType: string)
   e.dataTransfer!.effectAllowed = 'copy'
 }
 
+/** 点击左侧字段池：添加到当前选中的单个组件（维度/指标） */
+function applyFieldToSelected(field: DatasetField, fieldType: 'DIMENSION' | 'METRIC') {
+  if (selectedItems.value.length !== 1) return
+  const item = selectedItems.value[0]
+  if (item.locked) return
+  const code = field.fieldCode || ''
+  if (!code) return
+  if (isDatasetMode.value) {
+    if (fieldType === 'DIMENSION') {
+      if (!dcDims.value.includes(code)) dcDims.value.push(code)
+    } else if (!dcMetrics.value.some((m) => m.fieldCode === code)) {
+      dcMetrics.value.push({ fieldCode: code, aggType: field.aggType || 'SUM' })
+    }
+    return
+  }
+  if (fieldType === 'DIMENSION') {
+    const dims = dataConfig.dimensions || []
+    if (!dims.some((d) => d.fieldCode === code)) {
+      dataConfig.dimensions = [...dims, { fieldCode: code, fieldName: field.fieldName || code, sort: '' }]
+    }
+  } else {
+    const mets = dataConfig.metrics || []
+    if (!mets.some((m) => m.fieldCode === code)) {
+      dataConfig.metrics = [...mets, { fieldCode: code, fieldName: field.fieldName || code, aggType: field.aggType || 'SUM' }]
+    }
+  }
+}
+
 function onCanvasDragOver(e: DragEvent) { e.dataTransfer!.dropEffect =dragCompType.value ? 'copy' : 'move' }
 function onCanvasDrop(e: DragEvent) {
   const compType = e.dataTransfer?.getData('text/plain')
@@ -1064,7 +1099,7 @@ function addComponent(type: string, x?: number, y?: number) {
     zIndex: boardItems.value.length + 1,
   }
   items.value.push(newItem)
-  selectedIds.value = [newItem.id!]
+  selectItem(newItem.id!)
   // 加载结果
   refreshItem(newItem)
 }
@@ -1075,7 +1110,7 @@ async function refreshItem(item: VisualDashboardItem) {
   try {
     const dc = parseJson(item.dataConfig)
     if (dc?.mode === 'DATASET') {
-      // 历史组件可能缺少 datasetId：不发起无效请求，等用户在右侧面板重新选择数据集
+      // 历史组件可能缺少 datasetId：不发起无效请求，等用户在左侧面板重新选择数据集
       if (!dc.datasetId) {
         delete results[item.id]
         return
@@ -1103,10 +1138,12 @@ function selectItem(id: string) {
   selectedIds.value = [id]
   // 加载选中项的配置
   const item = items.value.find((i) => i.id === id)
-  if (item) {
-    Object.assign(dataConfig, JSON.parse(item.dataConfig || '{}'))
-    Object.assign(styleConfig, JSON.parse(item.styleConfig || '{}'))
-  }
+  if (!item) return
+  loadConfigFromItem(item)
+  // 左侧字段池联动到组件所用数据集
+  if (dataConfig.datasetId) selectedDatasetId.value = dataConfig.datasetId
+  // 选中组件时切到左侧「数据」面板，方便直接配置指标/维度
+  leftTab.value = 'dataset'
 }
 
 function removeItem(item: VisualDashboardItem) {
@@ -1126,12 +1163,12 @@ function duplicateItem(item: VisualDashboardItem) {
     styleConfig: item.styleConfig,
   }
   items.value.push(newItem)
-  selectedIds.value = [newItem.id!]
+  selectItem(newItem.id!)
 }
 
 function openItemConfig(item: VisualDashboardItem) {
-  selectedIds.value = [item.id!]
-  configTab.value = 'data'
+  selectItem(item.id!)
+  leftTab.value = 'dataset'
 }
 
 /** 进入独立画布绘制页（BI Chart Builder） */
@@ -1227,7 +1264,7 @@ function onItemMouseDown(e: MouseEvent, item: VisualDashboardItem) {
     if (selectedIds.value.includes(item.id!)) selectedIds.value = selectedIds.value.filter((id) => id !== item.id)
     else selectedIds.value = [...selectedIds.value, item.id!]
   } else if (!selectedIds.value.includes(item.id!)) {
-    selectedIds.value = [item.id!]
+    selectItem(item.id!)
   }
   e.preventDefault()
 }
@@ -1386,7 +1423,7 @@ async function saveAll() {
         dashboardId: dashboardId.value, boardId: item.boardId,
         title: item.title, chartType: item.chartType as ChartType,
         datasourceId: item.datasourceId, querySql: item.querySql,
-        dataConfig: JSON.stringify(dataConfig), styleConfig: JSON.stringify(styleConfig),
+        dataConfig: item.dataConfig, styleConfig: item.styleConfig,
         posX: item.posX, posY: item.posY, width: item.width, height: item.height,
         zIndex: item.zIndex, bgColor: item.bgColor, borderRadius: item.borderRadius,
         borderWidth: item.borderWidth, borderColor: item.borderColor,
@@ -1605,7 +1642,7 @@ export const ConfigRow = defineComponent({
   flex-shrink: 0;
   overflow: hidden;
 }
-.right-aside { border-right: none; border-left: 1px solid var(--card-border); width: 300px; }
+.right-panel { border-right: none; border-left: 1px solid var(--card-border); width: 300px; }
 
 /* Left panel tabs */
 .aside-tabs { display: flex; border-bottom: 1px solid var(--card-border); }
@@ -1634,6 +1671,23 @@ export const ConfigRow = defineComponent({
 
 /* Dataset panel */
 .dataset-selector { margin-bottom: 12px; }
+.data-panel-caption {
+  display: flex; align-items: center; gap: 6px;
+  padding: 7px 9px; margin-bottom: 12px;
+  border-radius: 8px; background: rgba(37, 99, 235, 0.06);
+  color: var(--accent); font-size: 12px; font-weight: 600;
+}
+.data-panel-caption span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dataset-pool-block {
+  margin-top: 14px; padding-top: 12px;
+  border-top: 1px dashed var(--card-border);
+}
+.dataset-pool-title {
+  font-size: 12px; font-weight: 600; color: var(--text-1);
+  margin-bottom: 8px;
+}
+.dataset-panel .field-item { cursor: pointer; }
+.dataset-panel .field-item:active { transform: scale(0.98); }
 .field-pool { display: flex; flex-direction: column; gap: 12px; }
 .pool-group-title { font-size: 12px; font-weight: 600; color: var(--text-2); margin-bottom: 6px; display: flex; align-items: center; gap: 4px; }
 .field-item {
@@ -1783,7 +1837,7 @@ export const ConfigRow = defineComponent({
 /* ============ Responsive ============ */
 @media (max-width: 1400px) {
   .editor-aside { width: 220px; }
-  .right-aside { width: 260px; }
+  .right-panel { width: 260px; }
 }
 @media (max-width: 1100px) {
   .editor-aside { display: none; }
