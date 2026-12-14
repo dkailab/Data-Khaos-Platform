@@ -176,10 +176,11 @@ async function saveToDashboard() {
         thousand: style.thousand,
         decimals: Number(style.decimals),
       }),
-      posX: 0,
-      posY: 0,
-      width: 8,
-      height: 6,
+      // 看板组件坐标与尺寸均为像素（不能写栅格单位 8×6，否则落到画布上只有 8px 大）
+      posX: 40,
+      posY: 40,
+      width: 800,
+      height: 480,
       zIndex: 1,
       visible: 1,
     } as any)

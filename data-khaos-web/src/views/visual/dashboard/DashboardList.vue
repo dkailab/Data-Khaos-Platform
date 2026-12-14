@@ -1,7 +1,7 @@
 <template>
   <div class="dashboard-list-page">
     <!-- 头部 banner -->
-    <div className="page-header">
+    <div class="page-header">
       <div class="header-content">
         <h1 class="page-title">{{ t('dbList.manageTitle') }}</h1>
         <p class="page-subtitle">{{ t('dbList.subtitle') }}</p>
@@ -32,63 +32,21 @@
             :prefix-icon="Search"
             @keyup.enter="load"
           />
-          <el-radio-group v-model="viewMode" size="small">
-            <el-radio-button value="grid"><el-icon><Grid /></el-icon></el-radio-button>
-            <el-radio-button value="list"><el-icon><List /></el-icon></el-radio-button>
-          </el-radio-group>
         </div>
       </div>
 
-      <!-- 网格视图 -->
-      <div v-if="viewMode === 'grid'" v-loading="loading" class="dashboard-grid">
-        <div
-          v-for="item in list"
-          :key="item.id"
-          class="dashboard-card"
-          @click="openEditor(item)"
-        >
-          <div class="card-fav" @click.stop="toggleFavorite(item)">
-            <el-icon><StarFilled v-if="isFav(item.id)" /><Star v-else /></el-icon>
-          </div>
-          <div class="card-thumbnail" :style="getCardStyle(item)">
-            <div class="card-overlay">
-              <el-button circle :icon="View" @click.stop="previewDashboard(item)" />
-              <el-button circle :icon="Edit" @click.stop="openEditor(item)" />
-            </div>
-          </div>
-          <div class="card-info">
-            <div class="card-title">{{ item.name || t('dbList.untitled') }}</div>
-            <div class="card-meta">
-              <el-tag v-if="item.status === 2" type="success" size="small">{{ t('dbList.online') }}</el-tag>
-              <el-tag v-else type="warning" size="small">{{ t('dbList.draft') }}</el-tag>
-              <span class="card-time">{{ formatTime(item.updateTime || item.createTime) }}</span>
-            <span>{{ item.adminName }}</span><span>{{ item.projectName }}</span></div>
-          </div>
-          <div class="card-actions">
-            <el-dropdown trigger="click" @command="(cmd: any) => handleAction(cmd, item)">
-              <el-button :icon="More" circle size="small" />
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item command="edit"><el-icon><Edit /></el-icon>{{ t('common.edit') }}</el-dropdown-item>
-                  <el-dropdown-item command="duplicate"><el-icon><CopyDocument /></el-icon>{{ t('dbList.duplicate') }}</el-dropdown-item>
-                  <el-dropdown-item v-if="item.status !== 2" command="publish" divided><el-icon><Top /></el-icon>{{ t('dbList.publish') }}</el-dropdown-item>
-                  <el-dropdown-item v-else command="unpublish"><el-icon><Bottom /></el-icon>{{ t('dbList.unpublish') }}</el-dropdown-item>
-                  <el-dropdown-item command="delete" divided type="danger"><el-icon><Delete /></el-icon>{{ t('common.delete') }}</el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
-          </div>
-        </div>
-      </div>
-
-      <!-- 列表视图（分析板管理） -->
-      <el-table v-else v-loading="loading" :data="list" border style="width: 100%">
+      <!-- 分析板列表 -->
+      <el-table v-if="list.length || loading" v-loading="loading" :data="list" class="board-table" style="width: 100%">
         <el-table-column label="ID" width="90">
           <template #default="{ row }">
             <span class="mono muted">{{ shortId(row.id) }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="name" :label="t('dbList.boardName')" min-width="220" />
+        <el-table-column prop="name" :label="t('dbList.boardName')" min-width="240">
+          <template #default="{ row }">
+            <span class="board-name">{{ row.name || t('dbList.untitled') }}</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="adminName" :label="t('dbList.resourceAdmin')" width="150">
           <template #default="{ row }"><span class="user-chip"><i>{{ initial(row.adminName) }}</i>{{ row.adminName }}</span></template>
         </el-table-column>
@@ -186,19 +144,7 @@
       </template>
     </el-dialog>
 
-    <!-- 版本历史对话框 -->
-    <el-dialog v-model="versionDialog" :title="t('dbList.versionHistory')" width="640px" destroy-on-close>
-      <el-table :data="versions" border size="small">
-        <el-table-column prop="version" :label="t('dbList.version')" width="70" />
-        <el-table-column prop="remark" :label="t('dbList.remark')" min-width="160" />
-        <el-table-column prop="createBy" :label="t('dbList.publisher')" width="110" />
-        <el-table-column prop="createTime" :label="t('dbList.publishTime')" width="170" />
-      </el-table>
-    </el-dialog>
-  </div>
-
-      
-      <el-drawer v-model="historyDialog" :title="t('dbList.historyTitle')" size="460px" append-to-body>
+    <el-drawer v-model="historyDialog" :title="t('dbList.historyTitle')" size="460px" append-to-body>
         <div v-if="historyFor">
           <h4>{{ historyFor.name }}</h4>
           <el-table v-loading="historyLoading" :data="historyRows" size="small" border>
@@ -236,7 +182,7 @@
           </el-table>
         </div>
       </el-dialog>
-
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -245,14 +191,9 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
-import {
-  CopyDocument, Delete, Edit, Grid, List, More, MoreFilled, Plus, Refresh, Search, Setting, Star, StarFilled, Top, Bottom, View,
-  DataAnalysis, Monitor, PieChart,
-} from '@element-plus/icons-vue'
-import { addCollaborator, createDashboard, dashboardVersions, deleteDashboard, favoriteDashboard, listCollaborators, myFavoriteDashboards, pageDashboards, publishDashboard, removeCollaborator, rollbackDashboard, saveItem, unfavoriteDashboard, unpublishDashboard, updateDashboard } from '@/api/visual'
-import { martModelDetail, pageMartMarket, queryMart } from '@/api/mart'
-import type { VisualDashboard, VisualDashboardVersion } from '@/types'
-import { getLocale } from '@/i18n'
+import { MoreFilled, Plus, Refresh, Search, Setting, Star, StarFilled } from '@element-plus/icons-vue'
+import { addCollaborator, createDashboard, dashboardVersions, deleteDashboard, favoriteDashboard, listCollaborators, myFavoriteDashboards, pageDashboards, publishDashboard, removeCollaborator, rollbackDashboard, unfavoriteDashboard, unpublishDashboard, updateDashboard } from '@/api/visual'
+import type { VisualDashboard } from '@/types'
 
 const router = useRouter()
 const { t } = useI18n()
@@ -349,7 +290,6 @@ const submitting = ref(false)
 const list = ref<VisualDashboard[]>([])
 const total = ref(0)
 const query = reactive<Record<string, any>>({ current: 1, size: 12, keyword: '', scope: 'ALL' })
-const viewMode = ref<'grid' | 'list'>('grid')
 
 const dialogVisible = ref(false)
 const formRef = ref<FormInstance>()
@@ -372,18 +312,6 @@ const canvasPresets = computed(() => [
   { label: t('dbList.presetPcWide'), value: '1920x1200', width: 1920, height: 1200 },
   { label: t('dbList.presetMobile'), value: '375x667', width: 375, height: 667 },
 ])
-
-const templates = [
-  { code: 'bigscreen', name: '数据大屏', icon: 'Monitor', gradient: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)' },
-  { code: 'report', name: '数据报表', icon: 'DataAnalysis', gradient: 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)' },
-  { code: 'mobile', name: '移动看板', icon: 'PieChart', gradient: 'linear-gradient(135deg, #43e97b 0%, #38f9d7 100%)' },
-  // —— demo 样例：基于指标/维度语义模型，一键生成可下钻图表 ——
-  { code: 'demo_trend', name: '指标趋势样例', icon: 'TrendCharts', gradient: 'linear-gradient(135deg, #f6d365 0%, #fda085 100%)', demo: true, chartType: 'LINE', dimTypePref: 'TIME', canvas: { width: 1440, height: 900 } },
-  { code: 'demo_compare', name: '维度分布样例', icon: 'Histogram', gradient: 'linear-gradient(135deg, #84fab0 0%, #8fd3f4 100%)', demo: true, chartType: 'BAR', dimTypePref: 'COMMON', canvas: { width: 1440, height: 900 } },
-]
-
-const versionDialog = ref(false)
-const versions = ref<VisualDashboardVersion[]>([])
 
 // ============ 方法 ============
 async function load() {
@@ -416,122 +344,6 @@ function openCreate() {
     canvasHeight: 1080,
   })
   dialogVisible.value = true
-}
-
-function createFromTemplate(tpl: any) {
-  if (tpl.demo) {
-    createDemoDashboard(tpl)
-    return
-  }
-  const preset = canvasPresets.value.find((p) => {
-    if (tpl.code === 'bigscreen') return p.value === '1920x1080'
-    if (tpl.code === 'report') return p.value === '1440x900'
-    if (tpl.code === 'mobile') return p.value === '375x667'
-    return p.value === '1920x1080'
-  })
-  Object.assign(form, {
-    id: undefined,
-    name: t(tpl.name) + ' - ' + new Date().toLocaleDateString(getLocale()),
-    description: '',
-    canvasPreset: preset?.value || '1920x1080',
-    canvasWidth: preset?.width || 1920,
-    canvasHeight: preset?.height || 1080,
-  })
-  dialogVisible.value = true
-  isEdit.value = false
-}
-
-const demoCreating = ref(false)
-
-/** 一键生成基于指标/维度语义模型的 demo 看板 */
-async function createDemoDashboard(tpl: any) {
-  if (demoCreating.value) return
-  demoCreating.value = true
-  try {
-    // 1. 取第一个已发布且含指标的模型
-    const page = await pageMartMarket({ current: 1, size: 20 })
-    const model = (page.records || []).find((m) => (m.metricCount || 0) > 0)
-    if (!model || !model.id) {
-      ElMessage.warning(t('dbList.demoNoModel'))
-      return
-    }
-    if (!model.datasourceId) {
-      ElMessage.warning(t('dbList.demoNoSource', { name: model.modelName }))
-      return
-    }
-
-    // 2. 解析指标与维度
-    const detail = await martModelDetail(model.id)
-    const metrics = (detail.metrics || []).filter((x) => x.metricCode)
-    const dimensions = (detail.dimensions || []).filter((x) => x.dimCode)
-    if (!metrics.length) {
-      ElMessage.warning(t('dbList.demoNoMetric', { name: model.modelName }))
-      return
-    }
-    const metric = metrics[0]
-    const dim = dimensions.find((d) => d.dimType === tpl.dimTypePref) || dimensions[0]
-    const grain = dim && dim.dimType === 'TIME' ? 'M' : undefined
-
-    // 3. 生成语义 SQL
-    const q = await queryMart({
-      modelId: model.id,
-      metrics: [{ metricCode: metric.metricCode }],
-      dimensions: dim ? [{ dimCode: dim.dimCode, grain }] : [],
-      limit: 1000,
-    })
-
-    // 4. 创建仪表板并保存组件
-    const canvas = tpl.canvas || { width: 1440, height: 900 }
-    const dashboardId = await createDashboard({
-      name: t(tpl.name) + ' - ' + new Date().toLocaleDateString(getLocale()),
-      layout: JSON.stringify({ canvasWidth: canvas.width, canvasHeight: canvas.height }),
-      refreshInterval: 60,
-      status: 1,
-    })
-
-    const dataConfig = {
-      mode: 'MODEL',
-      modelId: model.id,
-      modelName: model.modelName || '',
-      dimensions: dim
-        ? [{ fieldCode: dim.dimCode, fieldName: dim.dimName || dim.dimCode, dimType: dim.dimType, grain: grain || '', sort: '' }]
-        : [],
-      metrics: [{ fieldCode: metric.metricCode, fieldName: metric.metricName || metric.metricCode, metricType: metric.metricType, unit: metric.unit }],
-      filters: [],
-      limit: 1000,
-    }
-    const styleConfig = JSON.stringify({
-      title: { show: true, text: '', fontSize: 15, align: 'left' },
-      legend: { show: true, position: 'top' },
-      colorTheme: 'default',
-      labelShow: false,
-      decimalDigits: 2,
-    })
-
-    await saveItem({
-      dashboardId,
-      title: dim
-        ? `${metric.metricName || metric.metricCode} × ${dim.dimName || dim.dimCode}`
-        : metric.metricName || metric.metricCode,
-      chartType: tpl.chartType,
-      datasourceId: model.datasourceId,
-      querySql: q.sql,
-      dataConfig: JSON.stringify(dataConfig),
-      styleConfig,
-      posX: 60,
-      posY: 60,
-      width: canvas.width - 120,
-      height: canvas.height - 120,
-      zIndex: 1,
-    })
-
-    ElMessage.success(t('dbList.demoCreated'))
-    router.push({ name: 'VisualDashboardEdit', params: { id: dashboardId } })
-  } catch (e: any) {
-    ElMessage.error(e?.message || t('dbList.demoFailed'))
-  } finally {
-    demoCreating.value = false
-  }
 }
 
 async function submit() {
@@ -596,47 +408,6 @@ function previewDashboard(row: VisualDashboard) {
   window.open(`${location.origin}/visual/dashboard/view/${row.id}`, '_blank')
 }
 
-async function handleAction(cmd: string, row: VisualDashboard) {
-  switch (cmd) {
-    case 'edit': openEditor(row); break
-    case 'duplicate': {
-      const newDash = { ...row, name: row.name + t('dbList.copySuffix'), status: 1 }
-      await createDashboard(newDash)
-      ElMessage.success(t('dbList.copied'))
-      load()
-      break
-    }
-    case 'publish': await handlePublish(row); break
-    case 'unpublish': await handleUnpublish(row); break
-    case 'delete': await handleDelete(row); break
-  }
-}
-
-async function openVersions(row: VisualDashboard) {
-  versions.value = await dashboardVersions(row.id!)
-  versionDialog.value = true
-}
-
-function getCardStyle(row: VisualDashboard): Record<string, string> {
-  let layout: any = {}
-  try { layout = row.layout ? JSON.parse(row.layout) : {} } catch { /* ignore */ }
-  return {
-    background: `linear-gradient(135deg, #667eea22, #764ba222), #f8fafc`,
-  }
-}
-
-function formatTime(value?: string): string {
-  if (!value) return '-'
-  const d = new Date(value)
-  const now = new Date()
-  const diff = now.getTime() - d.getTime()
-  if (diff < 60000) return t('time.justNow')
-  if (diff < 3600000) return t('time.minutesAgo', { n: Math.floor(diff / 60000) })
-  if (diff < 86400000) return t('time.hoursAgo', { n: Math.floor(diff / 3600000) })
-  if (diff < 604800000) return t('time.daysAgo', { n: Math.floor(diff / 86400000) })
-  return d.toLocaleDateString(getLocale())
-}
-
 onMounted(() => {
   refreshFavorites()
   load()
@@ -646,8 +417,9 @@ onMounted(() => {
 <style scoped>
 .dashboard-list-page {
   min-height: 100vh;
-  background: #f8fafc;
-  padding: 24px;
+  background: #f4f6fa;
+  padding: 20px 24px 32px;
+  color: #0f172a;
 }
 
 /* ============ 头部 ============ */
@@ -655,187 +427,110 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 32px;
-}
-
-.page-title {
-  font-size: 28px;
-  font-weight: 700;
-  color: #1a1d27;
-  margin: 0 0 4px 0;
-}
-
-.page-subtitle {
-  font-size: 14px;
-  color: #6b7280;
-  margin: 0;
-}
-
-/* ============ 快速模板 ============ */
-.quick-templates {
-  margin-bottom: 32px;
-}
-
-.section-title {
-  font-size: 18px;
-  font-weight: 600;
-  color: #1a1d27;
   margin-bottom: 16px;
 }
 
-.template-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 16px;
+.page-title {
+  font-size: 21px;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0 0 4px 0;
+  letter-spacing: -0.2px;
 }
 
-.template-card {
-  background: #fff;
-  border: 2px solid #ebeef5;
-  border-radius: 12px;
-  padding: 20px;
-  cursor: pointer;
-  transition: all 0.25s;
-  text-align: center;
+.page-subtitle {
+  font-size: 13px;
+  color: #64748b;
+  margin: 0;
 }
 
-.template-card:hover {
-  border-color: #4f9df9;
-  box-shadow: 0 8px 24px rgba(79, 157, 249, 0.15);
-  transform: translateY(-4px);
-}
+.header-actions { display: flex; gap: 8px; }
 
-.blank-card { border-style: dashed; }
-.blank-card:hover { border-color: #34d399; box-shadow: 0 8px 24px rgba(52, 211, 153, 0.15); }
-
-.tpl-icon {
-  width: 64px;
-  height: 64px;
-  border-radius: 16px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0 auto 12px;
-  color: #fff;
-}
-
-.blank-icon {
-  background: linear-gradient(135deg, #ebeef5, #dcdfe6);
-  color: #909399;
-}
-
-.tpl-name { display: block; font-size: 15px; font-weight: 600; color: #1a1d27; }
-
-/* ============ 仪表板列表 ============ */
+/* ============ 分析板列表卡片 ============ */
 .dashboard-section {
   background: #fff;
-  border-radius: 12px;
-  padding: 20px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+  border: 1px solid #e6ebf2;
+  border-radius: 14px;
+  padding: 6px 20px 20px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
+
+.scope-tabs { --el-color-primary: #2563eb; }
+.scope-tabs :deep(.el-tabs__header) { margin-bottom: 4px; }
+.scope-tabs :deep(.el-tabs__item) { font-size: 13.5px; color: #64748b; }
+.scope-tabs :deep(.el-tabs__item.is-active) { color: #2563eb; font-weight: 600; }
 
 .section-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 16px;
+  margin: 12px 0 14px;
 }
 
-.section-tools { display: flex; align-items: center; gap: 12px; }
+.section-title { font-size: 15px; font-weight: 600; color: #0f172a; }
 
-/* 网格视图 */
-.dashboard-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 20px;
-}
+.section-tools { display: flex; align-items: center; gap: 10px; }
 
-.dashboard-card {
-  background: #fff;
-  border: 1px solid #ebeef5;
-  border-radius: 12px;
+/* ============ 列表表格 ============ */
+.board-table {
+  --el-table-header-bg-color: #f8fafc;
+  --el-table-border-color: #eef2f7;
+  --el-table-row-hover-bg-color: #f8fbff;
+  border-radius: 10px;
   overflow: hidden;
-  cursor: pointer;
-  transition: all 0.25s;
-  position: relative;
+  width: 100%;
+}
+.board-table :deep(.el-table__inner-wrapper::before) { display: none; }
+.board-table :deep(th.el-table__cell) {
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+  padding: 10px 0;
+  background: #f8fafc;
+}
+.board-table :deep(td.el-table__cell) { padding: 11px 0; }
+.board-table :deep(.cell) { line-height: 22px; }
+
+.board-name { font-weight: 600; color: #0f172a; }
+.mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+.muted { color: #94a3b8; }
+
+.user-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #334155; }
+.user-chip i {
+  width: 24px; height: 24px; border-radius: 50%;
+  background: linear-gradient(135deg, #dbeafe, #bfdbfe);
+  color: #2563eb; font-style: normal; font-size: 12px; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
 }
 
-.dashboard-card:hover {
-  border-color: #4f9df9;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
-  transform: translateY(-2px);
+.avatar-stack { display: inline-flex; padding-left: 6px; }
+.avatar-stack .avatar {
+  width: 24px; height: 24px; border-radius: 50%;
+  background: linear-gradient(135deg, #dcfce7, #bbf7d0);
+  color: #16a34a; font-size: 12px; font-weight: 600;
+  margin-left: -6px; border: 2px solid #fff;
+  display: inline-flex; align-items: center; justify-content: center;
+  box-sizing: content-box;
 }
+.avatar-stack .avatar.more { background: #f1f5f9; color: #64748b; }
 
-.card-thumbnail {
-  height: 160px;
-  position: relative;
-  overflow: hidden;
+.code-chip {
+  padding: 1px 8px; border-radius: 6px; background: #f1f5f9;
+  color: #475569; font-family: ui-monospace, Menlo, monospace; font-size: 12px;
 }
-
-.card-overlay {
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.4);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  opacity: 0;
-  transition: opacity 0.2s;
-}
-
-.dashboard-card:hover .card-overlay { opacity: 1; }
-
-.card-info { padding: 12px 16px; }
-.card-title { font-size: 15px; font-weight: 600; color: #1a1d27; margin-bottom: 8px; }
-.card-meta { display: flex; align-items: center; gap: 8px; }
-.card-time { font-size: 12px; color: #909399; }
-
-.card-actions {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-}
-
-/* 列表视图 */
-.list-name-cell { display: flex; align-items: center; gap: 12px; }
-.list-thumb { width: 48px; height: 32px; border-radius: 4px; background: #f0f2f5; }
 
 /* 分页 */
-.pager { margin-top: 20px; justify-content: flex-end; }
+.pager { margin-top: 16px; justify-content: flex-end; }
+
+/* 空态 */
+.dashboard-section :deep(.el-empty) { padding: 32px 0; }
 
 /* ============ 响应式 ============ */
 @media (max-width: 768px) {
   .dashboard-list-page { padding: 16px; }
-  .page-header { flex-direction: column; align-items: flex-start; gap: 16px; }
-  .template-grid { grid-template-columns: repeat(2, 1fr); }
-  .dashboard-grid { grid-template-columns: 1fr; }
+  .page-header { flex-direction: column; align-items: flex-start; gap: 12px; }
+  .section-header { flex-wrap: wrap; gap: 10px; }
+  .section-tools { flex-wrap: wrap; }
 }
-
-.user-chip { display: inline-flex; align-items: center; gap: 6px; }
-.user-chip i {
-  width: 24px; height: 24px; border-radius: 50%; background: var(--el-color-primary-light-8);
-  color: var(--el-color-primary); font-style: normal; font-size: 12px;
-  display: inline-flex; align-items: center; justify-content: center;
-}
-.avatar-stack { display: inline-flex; }
-.avatar-stack .avatar {
-  width: 24px; height: 24px; border-radius: 50%; background: var(--el-color-success-light-8);
-  color: var(--el-color-success); font-size: 12px; margin-left: -6px;
-  border: 1px solid #fff; display: inline-flex; align-items: center; justify-content: center;
-}
-.avatar-stack .avatar.more { background: var(--el-fill-color-dark); color: var(--el-text-color-secondary); }
-.code-chip {
-  padding: 1px 8px; border-radius: 4px; background: var(--el-fill-color-light);
-  font-family: ui-monospace, Menlo, monospace; font-size: 12px;
-}
-
-/* —— 视觉打磨 —— */
-.scope-tabs { --el-color-primary: #2563eb; }
-.section-card { border-radius: 14px; }
-.el-table { --el-table-header-bg-color: #f8fafc; --el-table-border-color: var(--el-border-color-lighter, #eef2f7); border-radius: 10px; overflow: hidden; }
-.el-table__row:hover > td { background: #f8fbff !important; }
-.user-chip i { background: linear-gradient(135deg, var(--el-color-primary-light-7), var(--el-color-primary-light-5)); }
-.code-chip { background: #f1f5f9; color: var(--ink-2, #334155); }
-.card-fav { color: var(--el-color-warning); }
 </style>

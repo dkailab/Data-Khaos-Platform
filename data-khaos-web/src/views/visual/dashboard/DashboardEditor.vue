@@ -333,7 +333,9 @@
           <!-- 数据集聚合组件（图表工作台保存）：编辑态内直接调整维度/指标并预览 -->
           <div v-if="isDatasetMode" class="dataset-edit">
             <ConfigGroup title="数据集">
-              <span class="mono">{{ datasetCode }}</span>
+              <el-select v-model="dcDatasetId" size="small" filterable style="width: 100%" :placeholder="t('chart.dataset')">
+                <el-option v-for="ds in datasets" :key="ds.id" :label="ds.name" :value="ds.id" />
+              </el-select>
             </ConfigGroup>
             <ConfigGroup title="维度">
               <el-checkbox-group v-model="dcDims">
@@ -825,8 +827,9 @@ function parseJson(text?: string | null): Record<string, any> {
   }
 }
 const isDatasetMode = computed(() => parseJson(selectedItems.value[0]?.dataConfig).mode === 'DATASET')
-const datasetCode = computed(() => datasets.value.find((d) => d.id === parseJson(selectedItems.value[0]?.dataConfig).datasetId)?.code ?? '-')
-const dsFields = computed(() => datasets.value.find((d) => d.id === parseJson(selectedItems.value[0]?.dataConfig).datasetId)?.fields ?? [])
+// 当前数据集组件绑定的数据集（面板下拉维护；历史组件 dataConfig 可能缺失 datasetId）
+const dcDatasetId = ref('')
+const dsFields = computed(() => datasets.value.find((d) => d.id === dcDatasetId.value)?.fields ?? [])
 const dsDimFields = computed(() => dsFields.value.filter((f) => f.fieldType === 'DIMENSION'))
 const dsMetricFields = computed(() => dsFields.value.filter((f) => f.fieldType === 'METRIC'))
 
@@ -840,6 +843,7 @@ const dcRows = ref<Record<string, unknown>[]>([])
 
 function loadDcFromItem() {
   const cfg = parseJson(selectedItems.value[0]?.dataConfig)
+  dcDatasetId.value = cfg.datasetId ?? ''
   dcDims.value = (cfg.dimensions ?? []).map((d: any) => d.fieldCode)
   dcMetrics.value = (cfg.metrics ?? []).map((m: any) => ({ fieldCode: m.fieldCode, aggType: m.aggType || 'SUM' }))
   dcLimit.value = Number(cfg.limit ?? 50)
@@ -860,10 +864,14 @@ function setAgg(code: string, agg: string) {
 async function runDcPreview() {
   const item = selectedItems.value[0]
   if (!item) return
+  if (!dcDatasetId.value) {
+    ElMessage.warning(t('dbView.missingDataset'))
+    return
+  }
   dcLoading.value = true
   try {
     const res = await queryDatasetChart({
-      datasetId: String(parseJson(item.dataConfig).datasetId),
+      datasetId: dcDatasetId.value,
       dimensions: dcDims.value.map((c) => ({ fieldCode: c })),
       metrics: dcMetrics.value,
       filters: [],
@@ -880,21 +888,28 @@ async function runDcPreview() {
 async function saveDatasetItem() {
   const item = selectedItems.value[0]
   if (!item) return
+  if (!dcDatasetId.value) {
+    ElMessage.warning(t('dbView.missingDataset'))
+    return
+  }
   dcSaving.value = true
   try {
+    const nextConfig = {
+      mode: 'DATASET',
+      datasetId: dcDatasetId.value,
+      dimensions: dcDims.value.map((c) => ({ fieldCode: c })),
+      metrics: dcMetrics.value,
+      filters: [],
+      sorts: [],
+      limit: dcLimit.value,
+    }
     await saveItem({
       ...(item as any),
-      dataConfig: JSON.stringify({
-        mode: 'DATASET',
-        datasetId: parseJson(item.dataConfig).datasetId,
-        dimensions: dcDims.value.map((c) => ({ fieldCode: c })),
-        metrics: dcMetrics.value,
-        filters: [],
-        sorts: [],
-        limit: dcLimit.value,
-      }),
+      dataConfig: JSON.stringify(nextConfig),
     })
+    item.dataConfig = JSON.stringify(nextConfig)
     ElMessage.success('数据集组件配置已更新')
+    void refreshItem(item)
   } finally {
     dcSaving.value = false
   }
@@ -1060,6 +1075,11 @@ async function refreshItem(item: VisualDashboardItem) {
   try {
     const dc = parseJson(item.dataConfig)
     if (dc?.mode === 'DATASET') {
+      // 历史组件可能缺少 datasetId：不发起无效请求，等用户在右侧面板重新选择数据集
+      if (!dc.datasetId) {
+        delete results[item.id]
+        return
+      }
       const res = await queryDatasetChart({
         datasetId: String(dc.datasetId),
         dimensions: dc.dimensions ?? [],

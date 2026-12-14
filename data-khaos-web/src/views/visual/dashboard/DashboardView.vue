@@ -297,6 +297,12 @@ async function refreshItem(item: VisualDashboardItem) {
   const dc = parseDataConfig(item)
   // 数据集聚合组件（图表工作台保存）无 SQL/数据源，走 dataset/query
   if (!id || (dc?.mode !== 'DATASET' && !orderItem && (!item.datasourceId || !item.querySql))) return
+  // 历史数据可能缺失 datasetId，直接提示而不是发 datasetId=undefined 的请求
+  if (dc?.mode === 'DATASET' && !dc.datasetId) {
+    delete results[id]
+    itemErrors[id] = t('dbView.missingDataset')
+    return
+  }
   const request = Symbol(id)
   itemRequests[id] = request
   loadingItems[id] = true
