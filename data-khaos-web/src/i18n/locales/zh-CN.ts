@@ -251,6 +251,9 @@ export default {
     formatTip: '一键格式化 SQL（失败保持原样）',
   },
   chart: {
+    privateSource: '私有数据集',
+    fieldsHint: '以下为本数据集的私有字段；公共指标池接入后会在下方单独列出。',
+
     title: '图表工作台',
     subtitle: '从已发布数据集选择维度与指标，生成并预览图表',
     market: '指标维度市场',

@@ -426,6 +426,9 @@ export default {
   // ---------- SQL 工具 ----------
   '格式化': 'Format',
   chart: {
+    privateSource: 'Private dataset',
+    fieldsHint: 'Fields below are private to this dataset; the public metric pool appears separately once connected.',
+
     title: 'Chart Studio',
     subtitle: 'Pick dimensions and metrics from published datasets to build charts',
     market: 'Metric & Dimension Market',

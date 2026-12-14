@@ -225,7 +225,10 @@ load()
           <template #header>{{ t('chart.market') }}</template>
           <div v-for="ds in datasets" :key="ds.id"
             class="market-item" :class="{ active: ds.id === selectedId }" @click="pick(ds)">
-            <strong>{{ ds.name }}</strong>
+            <div class="market-title">
+              <strong>{{ ds.name }}</strong>
+              <el-tag size="small" type="info" effect="plain">{{ t('chart.privateSource') }}</el-tag>
+            </div>
             <span class="mono muted">{{ ds.code }}</span>
             <div class="tag-row">
               <el-tag v-for="f in (ds.fields || []).slice(0, 4)" :key="f.fieldCode" size="small"
