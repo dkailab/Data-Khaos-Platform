@@ -40,15 +40,26 @@
         <el-tooltip v-else :content="t('dbView.publishToShare')" placement="bottom">
           <el-button type="primary" plain :icon="Edit" size="small" @click="goEdit">{{ t('dbView.edit') }}</el-button>
         </el-tooltip>
+        <el-input v-if="exploring" v-model="exploreKeyword" size="small" style="width: 200px"
+          :placeholder="t('dbView.explorePlaceholder')" clearable />
+        <el-button :type="exploring ? 'warning' : 'default'" plain size="small"
+          @click="exploring = !exploring">{{ exploring ? t('dbView.exitExplore') : t('dbView.explore') }}</el-button>
       </div>
     </header>
 
     <!-- 画布区域 -->
-    <div ref="canvasWrapperEl" class="view-canvas-wrapper">
+    <el-alert v-if="exploring" type="info" :closable="false" show-icon class="explore-banner">
+      {{ t('dbView.exploreTip') }}
+      <el-link type="primary" @click="resetExplore">{{ t('dbView.resetExplore') }}</el-link>
+    </el-alert>
+
+<div ref="canvasWrapperEl" class="view-canvas-wrapper">
       <div ref="canvasEl" class="view-canvas" :style="canvasStyle">
         <div v-if="showGrid" class="grid-bg" :style="gridStyle" />
         <div
-          v-for="item in visibleBoardItems"
+          v-for="item in (exploring && exploreKeyword.trim()
+            ? visibleBoardItems.filter((it: any) => String(it.title || '').toLowerCase().includes(exploreKeyword.trim().toLowerCase()))
+            : visibleBoardItems)"
           :key="item.id"
           class="canvas-item"
           :style="getItemStyle(item)"
@@ -134,6 +145,12 @@ const boards = ref<DashboardBoard[]>([])
 const activeBoardId = ref('')
 const items = ref<VisualDashboardItem[]>([])
 const loading = ref(false)
+const exploring = ref(false)
+const exploreKeyword = ref('')
+function resetExplore() {
+  exploring.value = false
+  exploreKeyword.value = ''
+}
 const fullscreen = ref(false)
 const theme = ref<'light' | 'dark'>('light')
 const showGrid = ref(false)
@@ -525,6 +542,7 @@ onBeforeUnmount(() => {
 .header-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 
 /* Canvas */
+.explore-banner { margin-bottom: 12px; border-radius: 10px; }
 .view-canvas-wrapper {
   flex: 1;
   overflow: auto;

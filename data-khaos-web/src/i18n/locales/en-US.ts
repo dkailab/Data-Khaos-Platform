@@ -189,6 +189,12 @@ export default {
     demoFailed: 'Failed to generate the demo',
   },
   dbView: {
+    explore: 'Explore',
+    exitExplore: 'Exit Explore',
+    exploreTip: 'Explore mode: temporary filters are never saved to versions.',
+    resetExplore: 'Reset',
+    explorePlaceholder: 'Filter items by title (this view only)',
+
     addPage: 'Add Page',
     renamePage: 'Rename page',
     deletePage: 'Delete this page? Its items become unassigned (not deleted)',

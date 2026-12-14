@@ -188,6 +188,12 @@ export default {
     demoFailed: '生成 demo 失败',
   },
   dbView: {
+    explore: '探索模式',
+    exitExplore: '退出探索',
+    exploreTip: '探索模式：临时筛选不写入版本，不影响已发布内容。',
+    resetExplore: '恢复默认',
+    explorePlaceholder: '按组件标题过滤（仅当前查看）',
+
     addPage: '添加页面',
     renamePage: '重命名页面',
     deletePage: '删除该页面？其组件将置为无页面（不删除数据）',
