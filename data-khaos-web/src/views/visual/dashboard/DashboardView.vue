@@ -536,17 +536,23 @@ onBeforeUnmount(() => {
 
 .view-canvas {
   position: relative;
-  box-shadow: 0 4px 20px rgba(0,0,0,0.06);
-  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(15,23,42,.05), 0 24px 60px -32px rgba(15,23,42,.25);
+  border-radius: 14px;
   flex-shrink: 0;
 }
 
 .grid-bg { position: absolute; inset: 0; pointer-events: none; }
 
 .canvas-item {
-  box-shadow: 0 2px 8px rgba(0,0,0,0.04);
-  transition: box-shadow 0.2s;
+  box-shadow: 0 1px 2px rgba(15,23,42,.06), 0 10px 24px -16px rgba(15,23,42,.22);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid rgba(15,23,42,.06);
+  transition: box-shadow .18s ease, transform .18s ease;
 }
+.canvas-item:hover { box-shadow: 0 2px 4px rgba(15,23,42,.08), 0 18px 36px -20px rgba(37,99,235,.28); }
 
 .item-header {
   display: flex; align-items: center; gap: 6px;

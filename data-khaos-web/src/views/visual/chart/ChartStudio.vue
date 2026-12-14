@@ -385,4 +385,18 @@ load()
 .sql-box { white-space: pre-wrap; word-break: break-all; font-size: 12px; background: var(--el-fill-color-lighter); padding: 8px; border-radius: 6px; }
 .mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
 .muted { color: var(--el-text-color-secondary); }
+
+/* —— 视觉打磨 —— */
+.panel-card {
+  border-radius: 14px;
+  border-color: var(--el-border-color-lighter, #eef2f7);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 8px 24px -18px rgba(15, 23, 42, .18);
+}
+.market-item { transition: transform .15s ease, border-color .15s ease, background .15s ease; }
+.market-item:hover { transform: translateY(-1px); background: var(--el-fill-color-light); }
+.market-item.active { background: linear-gradient(0deg, var(--el-color-primary-light-9), var(--el-color-primary-light-9)); }
+.tag-row .el-tag { border-radius: 6px; }
+.metric-line .el-select { --el-select-width: 120px; }
+.btn-row { display: flex; gap: 8px; }
+.sql-box { background: #f8fafc; border: 1px solid var(--el-border-color-lighter, #eef2f7); }
 </style>

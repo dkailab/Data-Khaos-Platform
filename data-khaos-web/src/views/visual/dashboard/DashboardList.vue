@@ -829,4 +829,13 @@ onMounted(() => {
   padding: 1px 8px; border-radius: 4px; background: var(--el-fill-color-light);
   font-family: ui-monospace, Menlo, monospace; font-size: 12px;
 }
+
+/* —— 视觉打磨 —— */
+.scope-tabs { --el-color-primary: #2563eb; }
+.section-card { border-radius: 14px; }
+.el-table { --el-table-header-bg-color: #f8fafc; --el-table-border-color: var(--el-border-color-lighter, #eef2f7); border-radius: 10px; overflow: hidden; }
+.el-table__row:hover > td { background: #f8fbff !important; }
+.user-chip i { background: linear-gradient(135deg, var(--el-color-primary-light-7), var(--el-color-primary-light-5)); }
+.code-chip { background: #f1f5f9; color: var(--ink-2, #334155); }
+.card-fav { color: var(--el-color-warning); }
 </style>
