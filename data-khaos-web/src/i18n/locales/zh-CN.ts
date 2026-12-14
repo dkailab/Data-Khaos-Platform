@@ -109,6 +109,10 @@ export default {
     statusOffline: '已下线',
   },
   dbList: {
+    manageTitle: '分析板管理',
+    searchBoard: '输入分析板名称搜索',
+    createBoard: '新建分析板',
+
     boardName: '分析板名称',
     resourceAdmin: '资源管理员',
 

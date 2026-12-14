@@ -110,6 +110,10 @@ export default {
     statusOffline: 'Offline',
   },
   dbList: {
+    manageTitle: 'Board Management',
+    searchBoard: 'Search by board name',
+    createBoard: 'New Board',
+
     boardName: 'Board Name',
     resourceAdmin: 'Resource Admin',
 

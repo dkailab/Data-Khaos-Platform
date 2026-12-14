@@ -3,41 +3,14 @@
     <!-- 头部 banner -->
     <div className="page-header">
       <div class="header-content">
-        <h1 class="page-title">{{ t('dbList.title') }}</h1>
+        <h1 class="page-title">{{ t('dbList.manageTitle') }}</h1>
         <p class="page-subtitle">{{ t('dbList.subtitle') }}</p>
       </div>
       <div class="header-actions">
-        <el-button type="primary" :icon="Plus" size="large" @click="openCreate">{{ t('dbList.create') }}</el-button>
+        <el-button :icon="Refresh" circle @click="load" />
+        <el-button :icon="Setting" circle />
       </div>
     </div>
-
-    <!-- 快速模板 -->
-    <section class="quick-templates">
-      <div class="section-title">{{ t('dbList.quickStart') }}</div>
-      <div class="template-grid">
-        <div
-          v-for="tpl in templates"
-          :key="tpl.code"
-          class="template-card"
-          @click="createFromTemplate(tpl)"
-        >
-          <div class="tpl-icon" :style="{ background: tpl.gradient }">
-            <el-icon :size="28"><component :is="tpl.icon" /></el-icon>
-          </div>
-          <div class="tpl-info">
-            <span class="tpl-name">{{ t(tpl.name) }}</span>
-          </div>
-        </div>
-        <div class="template-card blank-card" @click="openCreate">
-          <div class="tpl-icon blank-icon">
-            <el-icon :size="32"><Plus /></el-icon>
-          </div>
-          <div class="tpl-info">
-            <span class="tpl-name">{{ t('dbList.blankCanvas') }}</span>
-          </div>
-        </div>
-      </div>
-    </section>
 
     <!-- 仪表板列表 -->
     <section class="dashboard-section">
@@ -50,9 +23,10 @@
       <div class="section-header">
         <div class="section-title">{{ t('dbList.mine') }}</div>
         <div class="section-tools">
+          <el-button type="primary" :icon="Plus" @click="openCreate">{{ t('dbList.createBoard') }}</el-button>
           <el-input
             v-model="query.keyword"
-            :placeholder="t('dbList.searchHint')"
+            :placeholder="t('dbList.searchBoard')"
             clearable
             style="width: 240px"
             :prefix-icon="Search"
@@ -252,7 +226,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import {
-  CopyDocument, Delete, Edit, Grid, List, More, MoreFilled, Plus, Search, Star, StarFilled, Top, Bottom, View,
+  CopyDocument, Delete, Edit, Grid, List, More, MoreFilled, Plus, Refresh, Search, Setting, Star, StarFilled, Top, Bottom, View,
   DataAnalysis, Monitor, PieChart,
 } from '@element-plus/icons-vue'
 import { addCollaborator, createDashboard, dashboardVersions, deleteDashboard, favoriteDashboard, listCollaborators, myFavoriteDashboards, pageDashboards, publishDashboard, removeCollaborator, saveItem, unfavoriteDashboard, unpublishDashboard, updateDashboard } from '@/api/visual'
@@ -298,7 +272,7 @@ async function removeCollab(row: any) {
 const favoriteIds = ref<string[]>([])
 function shortId(id?: string): string {
   if (!id) return '-'
-  return id.length > 5 ? `…${id.slice(-5)}` : id
+  return id.length > 5 ? id.slice(-5) : id
 }
 function initial(name?: string): string {
   return name ? name.trim().charAt(0).toUpperCase() : '?'
