@@ -75,6 +75,8 @@
             <div v-else class="item-placeholder">
               <el-icon :size="28"><DataAnalysis /></el-icon>
               <span>{{ item.id && itemErrors[item.id] ? itemErrors[item.id] : t('dbView.loading') }}</span>
+              <el-link v-if="item.id && itemErrors[item.id] && isMissingError(itemErrors[item.id])"
+                type="primary" @click="goEdit">{{ t('dbView.fixInEditor') }}</el-link>
             </div>
           </div>
         </div>
@@ -311,6 +313,10 @@ async function refreshItem(item: VisualDashboardItem) {
   } finally {
     if (itemRequests[id] === request) loadingItems[id] = false
   }
+}
+
+function isMissingError(message: string): boolean {
+  return /不存在|已删除|数据集|datasource/i.test(message)
 }
 
 function parseDataConfig(item: VisualDashboardItem): Record<string, any> | null {

@@ -188,6 +188,8 @@ export default {
     demoFailed: '生成 demo 失败',
   },
   dbView: {
+    fixInEditor: '资源缺失？进入编辑移除或替换',
+
     dashboard: '仪表板',
     bizDate: '业务日',
     edit: '编辑',

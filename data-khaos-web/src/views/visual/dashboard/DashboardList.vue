@@ -126,6 +126,7 @@
                 <el-dropdown-menu>
                   <el-dropdown-item command="edit">{{ t('common.edit') }}</el-dropdown-item>
                   <el-dropdown-item command="preview">{{ t('dbList.preview') }}</el-dropdown-item>
+                  <el-dropdown-item command="history">{{ t('dbList.history') }}</el-dropdown-item>
                   <el-dropdown-item command="perm" divided>{{ t('dbList.permission') }}</el-dropdown-item>
                   <el-dropdown-item v-if="row.status !== 2" command="publish">{{ t('dbList.publish') }}</el-dropdown-item>
                   <el-dropdown-item v-else command="unpublish">{{ t('dbList.unpublish') }}</el-dropdown-item>
@@ -196,7 +197,26 @@
     </el-dialog>
   </div>
 
-      <el-dialog v-model="collabDialog" :title="t('dbList.permission')" width="560px" append-to-body>
+      
+      <el-drawer v-model="historyDialog" :title="t('dbList.historyTitle')" size="460px" append-to-body>
+        <div v-if="historyFor">
+          <h4>{{ historyFor.name }}</h4>
+          <el-table v-loading="historyLoading" :data="historyRows" size="small" border>
+            <el-table-column label="#" width="60">
+              <template #default="{ row }">v{{ row.version }}</template>
+            </el-table-column>
+            <el-table-column prop="remark" :label="t('dbList.note')" min-width="140" show-overflow-tooltip />
+            <el-table-column prop="createBy" :label="t('dbList.publisher')" width="110" />
+            <el-table-column :label="t('common.actions')" width="120">
+              <template #default="{ row }">
+                <el-button link type="primary" size="small" @click="rollback(historyFor, row)">{{ t('dbList.rollback') }}</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-empty v-if="!historyLoading && !historyRows.length" :description="t('dbList.noVersions')" :image-size="60" />
+        </div>
+      </el-drawer>
+<el-dialog v-model="collabDialog" :title="t('dbList.permission')" width="560px" append-to-body>
         <div v-if="collabTarget" class="collab-box">
           <div class="collab-add">
             <el-input v-model="collabUsername" size="small" :placeholder="t('dbList.username')" style="width: 180px" />
@@ -229,7 +249,7 @@ import {
   CopyDocument, Delete, Edit, Grid, List, More, MoreFilled, Plus, Refresh, Search, Setting, Star, StarFilled, Top, Bottom, View,
   DataAnalysis, Monitor, PieChart,
 } from '@element-plus/icons-vue'
-import { addCollaborator, createDashboard, dashboardVersions, deleteDashboard, favoriteDashboard, listCollaborators, myFavoriteDashboards, pageDashboards, publishDashboard, removeCollaborator, saveItem, unfavoriteDashboard, unpublishDashboard, updateDashboard } from '@/api/visual'
+import { addCollaborator, createDashboard, dashboardVersions, deleteDashboard, favoriteDashboard, listCollaborators, myFavoriteDashboards, pageDashboards, publishDashboard, removeCollaborator, rollbackDashboard, saveItem, unfavoriteDashboard, unpublishDashboard, updateDashboard } from '@/api/visual'
 import { martModelDetail, pageMartMarket, queryMart } from '@/api/mart'
 import type { VisualDashboard, VisualDashboardVersion } from '@/types'
 import { getLocale } from '@/i18n'
@@ -239,8 +259,30 @@ const { t } = useI18n()
 
 // ============ 状态 ============
 const loading = ref(false)
+const historyDialog = ref(false)
+const historyLoading = ref(false)
+const historyRows = ref<any[]>([])
+async function openHistory(row: any) {
+  historyFor.value = row
+  historyDialog.value = true
+  historyLoading.value = true
+  try {
+    historyRows.value = (await dashboardVersions(row.id)) ?? []
+  } finally {
+    historyLoading.value = false
+  }
+}
+async function rollback(row: any, v: any) {
+  await ElMessageBox.confirm(`${t('dbList.rollbackTo')} v${v.version}？${t('dbList.rollbackHint')}`, t('dbList.rollback'), { type: 'warning' })
+  await rollbackDashboard(row.id, v.id)
+  ElMessage.success(t('dbList.rolledBack'))
+  historyDialog.value = false
+  load()
+}
+
 const collabDialog = ref(false)
 const collabTarget = ref<any>(null)
+const historyFor = ref<any>(null)
 const collabUsername = ref('')
 const collabRole = ref<'EDITOR' | 'VIEWER'>('EDITOR')
 const collabSaving = ref(false)
@@ -281,6 +323,7 @@ function runAction(cmd: string, row: any) {
   if (cmd === 'edit') openEditor(row)
   else if (cmd === 'preview') previewDashboard(row)
   else if (cmd === 'perm') openCollab(row)
+  else if (cmd === 'history') openHistory(row)
   else if (cmd === 'publish') handlePublish(row)
   else if (cmd === 'unpublish') handleUnpublish(row)
   else if (cmd === 'delete') handleDelete(row)

@@ -189,6 +189,8 @@ export default {
     demoFailed: 'Failed to generate the demo',
   },
   dbView: {
+    fixInEditor: 'Resource missing? Open editor to remove/replace',
+
     dashboard: 'Dashboard',
     bizDate: 'Business date',
     edit: 'Edit',
