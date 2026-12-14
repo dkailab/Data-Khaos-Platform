@@ -189,6 +189,10 @@ export default {
     demoFailed: 'Failed to generate the demo',
   },
   dbView: {
+    addPage: 'Add Page',
+    renamePage: 'Rename page',
+    deletePage: 'Delete this page? Its items become unassigned (not deleted)',
+
     fixInEditor: 'Resource missing? Open editor to remove/replace',
 
     dashboard: 'Dashboard',

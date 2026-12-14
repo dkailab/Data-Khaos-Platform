@@ -91,6 +91,17 @@
     </header>
 
     <!-- ==================== 主体区域 ==================== -->
+    <div v-if="pages.length" class="page-tabs">
+      <div
+        v-for="pg in pages" :key="pg.id"
+        class="page-tab" :class="{ active: pg.id === activePageId }"
+        @click="activePageId = pg.id" @dblclick.stop="renamePage(pg)">
+        {{ pg.pageName }}
+        <el-icon v-if="pages.length > 1" class="tab-close" @click.stop="removePage(pg)"><Close /></el-icon>
+      </div>
+      <el-button size="small" text :icon="Plus" @click="addPage">{{ t('dbView.addPage') }}</el-button>
+    </div>
+
     <div class="editor-body">
       <!-- ==================== 左侧面板 ==================== -->
       <aside class="editor-aside left-panel">
@@ -585,16 +596,19 @@
 import { type Component, computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useI18n } from 'vue-i18n'
 import {
   ArrowLeft, Check, CopyDocument, DataAnalysis, DataLine, Delete, Document, Download, EditPen, Files, FullScreen,
   Lock, Menu, Moon, Plus, RefreshLeft, RefreshRight, Search, Setting, Sunny, Top, TrendCharts, Unlock, View,
   ZoomIn, ZoomOut, Histogram, PieChart, Grid, Tickets, Odometer,
+  Close,
 } from '@element-plus/icons-vue'
 import ChartRenderer from '@/components/chart/ChartRenderer.vue'
 import {
   createBoard, createDashboard, dashboardVersions, deleteBoard, deleteItem, drillItem, executeItem,
-  exportOrderDrill, getDashboard, isOrderDashboardItem, itemDrillRequest, listBoards, listDashboardItems,
-  publishDashboard, saveItem, updateBoard, updateDashboard, type ItemDrillRequest,
+  createDashboardPage, deleteDashboardPage, exportOrderDrill, getDashboard, isOrderDashboardItem,
+  itemDrillRequest, listBoards, listDashboardItems, listDashboardPages, publishDashboard, saveItem,
+  updateBoard, updateDashboard, updateDashboardPage, type ItemDrillRequest,
 } from '@/api/visual'
 import { pageDatasets as fetchDatasets, queryDatasetChart } from '@/api/dataset'
 import type {
@@ -604,6 +618,7 @@ import type {
 
 /* ============ UI 基础 ============ */
 const route = useRoute()
+const { t } = useI18n()
 const router = useRouter()
 const dashboardId = ref(route.params.id as string)
 
@@ -756,10 +771,43 @@ const filteredComponents = computed(() => {
   return CHART_TYPES.filter((c) => c.label.toLowerCase().includes(s) || c.type.toLowerCase().includes(s))
 })
 
+const pages = ref<any[]>([])
+const activePageId = ref('')
+
+async function loadPages() {
+  pages.value = (await listDashboardPages(dashboardId.value)) ?? []
+  if (!pages.value.length) return
+  if (!activePageId.value || !pages.value.some((p) => p.id === activePageId.value)) {
+    activePageId.value = pages.value[0].id
+  }
+  for (const it of items.value) if (!it.pageId && !it.boardId) it.pageId = pages.value[0].id
+}
+
+async function addPage() {
+  const page = await createDashboardPage(dashboardId.value, { pageName: `页面 ${pages.value.length + 1}` })
+  pages.value.push(page)
+  activePageId.value = page.id
+}
+async function renamePage(p: any) {
+  const name = window.prompt(t('dbView.renamePage'), p.pageName)
+  if (!name || !name.trim()) return
+  await updateDashboardPage(dashboardId.value, p.id, { ...p, pageName: name.trim() })
+  await loadPages()
+}
+async function removePage(p: any) {
+  if (pages.value.length <= 1) return
+  await ElMessageBox.confirm(`${t('dbView.deletePage')}「${p.pageName}」？`, t('dbList.permission') /*占位*/, { type: 'warning' })
+  await deleteDashboardPage(dashboardId.value, p.id)
+  await loadPages()
+}
+
 const boardItems = computed(() => {
   // 未使用分析板的看板直接平铺全部组件
-  if (boards.value.length === 0) return items.value
-  return items.value.filter((i) => i.boardId === activeBoardId.value)
+  if (boards.value.length === 0) {
+    return pages.value.length ? items.value.filter((i) => i.pageId === activePageId.value || !i.pageId) : items.value
+  }
+  const base = items.value.filter((i) => i.boardId === activeBoardId.value)
+  return pages.value.length ? base.filter((i) => i.pageId === activePageId.value) : base
 })
 const reverseBoardItems = computed(() => [...boardItems.value].reverse())
 const visibleBoardItems = computed(() => boardItems.value.filter((i) => i.visible !== 0))
@@ -1355,6 +1403,7 @@ const results = reactive<Record<string, QueryResult>>({})
 async function loadAll() {
   dashboard.value = await getDashboard(dashboardId.value)
   boards.value = ((await listBoards(dashboardId.value)) as unknown as DashboardBoard[]) || []
+  await loadPages()
   items.value = (await listDashboardItems(dashboardId.value)) || []
   if (!boards.value.length) {
     // 已有“无分析板”组件时直接平铺；否则再建默认分析板
@@ -1512,6 +1561,19 @@ export const ConfigRow = defineComponent({
 .zoom-value { font-size: 12px; color: var(--text-2); min-width: 36px; text-align: center; }
 
 /* ============ Body ============ */
+.page-tabs {
+  display: flex; align-items: center; gap: 4px; padding: 8px 12px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  background: var(--el-fill-color-lighter);
+}
+.page-tab {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 8px;
+  cursor: pointer; font-size: 13px; color: var(--text-2); user-select: none;
+}
+.page-tab.active { background: #fff; color: var(--el-color-primary); box-shadow: 0 1px 4px rgba(15,23,42,.08); font-weight: 500; }
+.page-tab .tab-close { opacity: 0; transition: opacity .15s; }
+.page-tab:hover .tab-close { opacity: 1; }
+
 .editor-body { flex: 1; display: flex; min-height: 0; overflow: hidden; }
 
 .editor-aside {

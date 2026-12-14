@@ -3,6 +3,7 @@ package com.datakhaos.visual.service;
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.IdWorker;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.datakhaos.common.exception.BusinessException;
 import com.datakhaos.common.model.PageResult;
@@ -23,6 +24,7 @@ import com.datakhaos.visual.entity.VisualAdhocQuery;
 import com.datakhaos.visual.entity.VisualBoard;
 import com.datakhaos.visual.entity.VisualDashboard;
 import com.datakhaos.visual.entity.VisualDashboardCollaborator;
+import com.datakhaos.visual.entity.VisualDashboardPage;
 import com.datakhaos.visual.entity.VisualDashboardFavorite;
 import com.datakhaos.visual.entity.VisualDashboardItem;
 import com.datakhaos.visual.entity.VisualDashboardVersion;
@@ -66,6 +68,7 @@ public class VisualService {
     private final com.datakhaos.visual.mapper.VisualDashboardFavoriteMapper favoriteMapper;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
     private final com.datakhaos.visual.mapper.VisualDashboardCollaboratorMapper collaboratorMapper;
+    private final com.datakhaos.visual.mapper.VisualDashboardPageMapper pageMapper;
 
     /** 即席查询结果行数上限（防止大结果集拖垮前端/网络） */
     @Value("${visual.adhoc.max-rows:10000}")
@@ -128,6 +131,65 @@ public class VisualService {
         favoriteMapper.delete(new LambdaQueryWrapper<VisualDashboardFavorite>()
                 .eq(VisualDashboardFavorite::getDashboardId, dashboardId)
                 .eq(VisualDashboardFavorite::getUserId, userId));
+    }
+
+    /* ---------- 多标签页 ---------- */
+
+    public List<VisualDashboardPage> pages(String dashboardId) {
+        getDashboard(dashboardId);
+        return pageMapper.selectList(new LambdaQueryWrapper<VisualDashboardPage>()
+                .eq(VisualDashboardPage::getDashboardId, dashboardId)
+                .orderByAsc(VisualDashboardPage::getSortOrder));
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public VisualDashboardPage savePage(VisualDashboardPage page) {
+        if (StrUtil.isBlank(page.getDashboardId())) {
+            throw new BusinessException(ResultCode.VALIDATE_FAILED, "缺少看板ID");
+        }
+        getDashboard(page.getDashboardId());
+        if (StrUtil.isBlank(page.getId())) {
+            VisualDashboardPage created = new VisualDashboardPage();
+            created.setId(IdWorker.getIdStr());
+            created.setDashboardId(page.getDashboardId());
+            created.setPageName(StrUtil.blankToDefault(page.getPageName(), "新页面"));
+            created.setPageCode(page.getPageCode());
+            created.setSortOrder(page.getSortOrder() == null ? pages(page.getDashboardId()).size() : page.getSortOrder());
+            created.setCanvasWidth(page.getCanvasWidth() == null ? 1920 : page.getCanvasWidth());
+            created.setCanvasHeight(page.getCanvasHeight() == null ? 1080 : page.getCanvasHeight());
+            created.setCanvasBg(StrUtil.blankToDefault(page.getCanvasBg(), "#f5f7fa"));
+            created.setStatus(page.getStatus() == null ? 1 : page.getStatus());
+            pageMapper.insert(created);
+            return created;
+        }
+        VisualDashboardPage existing = pageMapper.selectById(page.getId());
+        if (existing == null || !existing.getDashboardId().equals(page.getDashboardId())) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "页面不存在");
+        }
+        if (StrUtil.isNotBlank(page.getPageName())) existing.setPageName(page.getPageName());
+        if (page.getSortOrder() != null) existing.setSortOrder(page.getSortOrder());
+        if (page.getCanvasWidth() != null) existing.setCanvasWidth(page.getCanvasWidth());
+        if (page.getCanvasHeight() != null) existing.setCanvasHeight(page.getCanvasHeight());
+        if (StrUtil.isNotBlank(page.getCanvasBg())) existing.setCanvasBg(page.getCanvasBg());
+        if (page.getStatus() != null) existing.setStatus(page.getStatus());
+        pageMapper.updateById(existing);
+        return existing;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void deletePage(String dashboardId, String pageId) {
+        getDashboard(dashboardId);
+        var list = pages(dashboardId);
+        if (list.size() <= 1) {
+            throw new BusinessException(ResultCode.VALIDATE_FAILED, "至少保留一个页面");
+        }
+        VisualDashboardPage target = list.stream().filter(p -> p.getId().equals(pageId)).findFirst()
+                .orElseThrow(() -> new BusinessException(ResultCode.NOT_FOUND, "页面不存在"));
+        // 页面下的组件置为无页面（不再展示），避免误删数据
+        itemMapper.update(null, Wrappers.<VisualDashboardItem>lambdaUpdate()
+                .eq(VisualDashboardItem::getPageId, pageId)
+                .set(VisualDashboardItem::getPageId, (String) null));
+        pageMapper.deleteById(target.getId());
     }
 
     /** 协作成员列表（权限管控：仅项目内可见）。 */

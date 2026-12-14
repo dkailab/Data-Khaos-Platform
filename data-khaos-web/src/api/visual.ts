@@ -41,6 +41,21 @@ export function myFavoriteDashboards() {
   return get<string[]>('/visual/dashboard/favorite/mine')
 }
 
+/** 看板页面（多标签页） */
+export interface DashboardPage { id: string; dashboardId: string; pageName?: string; pageCode?: string; sortOrder?: number }
+export function listDashboardPages(dashboardId: string) {
+  return get<DashboardPage[]>(`/visual/dashboard/${dashboardId}/pages`)
+}
+export function createDashboardPage(dashboardId: string, body: Partial<DashboardPage>) {
+  return post<DashboardPage>(`/visual/dashboard/${dashboardId}/pages`, body)
+}
+export function updateDashboardPage(dashboardId: string, pageId: string, body: Partial<DashboardPage>) {
+  return put<DashboardPage>(`/visual/dashboard/${dashboardId}/pages/${pageId}`, body)
+}
+export function deleteDashboardPage(dashboardId: string, pageId: string) {
+  return del<boolean>(`/visual/dashboard/${dashboardId}/pages/${pageId}`)
+}
+
 /** 仪表板详情 */
 export function getDashboard(id: string) {
   return get<VisualDashboard>(`/visual/dashboard/${id}`)

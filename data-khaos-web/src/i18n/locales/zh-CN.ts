@@ -188,6 +188,10 @@ export default {
     demoFailed: '生成 demo 失败',
   },
   dbView: {
+    addPage: '添加页面',
+    renamePage: '重命名页面',
+    deletePage: '删除该页面？其组件将置为无页面（不删除数据）',
+
     fixInEditor: '资源缺失？进入编辑移除或替换',
 
     dashboard: '仪表板',

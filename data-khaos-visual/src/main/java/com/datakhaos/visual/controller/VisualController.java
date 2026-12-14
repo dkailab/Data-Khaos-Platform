@@ -17,6 +17,7 @@ import com.datakhaos.visual.entity.VisualDashboard;
 import com.datakhaos.visual.entity.VisualDashboardItem;
 import com.datakhaos.visual.entity.VisualDashboardVersion;
 import com.datakhaos.visual.entity.VisualDashboardCollaborator;
+import com.datakhaos.visual.entity.VisualDashboardPage;
 import com.datakhaos.visual.service.VisualService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -81,6 +82,36 @@ public class VisualController {
     @DeleteMapping("/dashboard/{id}/favorite")
     public R<Boolean> unfavorite(@PathVariable String id) {
         visualService.unfavorite(id);
+        return R.ok(true);
+    }
+
+    @Operation(summary = "看板页面列表")
+    @GetMapping("/dashboard/{id}/pages")
+    public R<List<VisualDashboardPage>> pages(@PathVariable String id) {
+        return R.ok(visualService.pages(id));
+    }
+
+    @Operation(summary = "新建/更新页面")
+    @PostMapping("/dashboard/{id}/pages")
+    public R<VisualDashboardPage> createPage(@PathVariable String id, @RequestBody(required = false) VisualDashboardPage body) {
+        VisualDashboardPage page = body == null ? new VisualDashboardPage() : body;
+        page.setDashboardId(id);
+        return R.ok(visualService.savePage(page));
+    }
+
+    @Operation(summary = "更新页面（改名/排序/画布）")
+    @PutMapping("/dashboard/{id}/pages/{pageId}")
+    public R<VisualDashboardPage> updatePage(@PathVariable String id, @PathVariable String pageId,
+                                             @RequestBody VisualDashboardPage body) {
+        body.setId(pageId);
+        body.setDashboardId(id);
+        return R.ok(visualService.savePage(body));
+    }
+
+    @Operation(summary = "删除页面（组件保留，置为无页面）")
+    @DeleteMapping("/dashboard/{id}/pages/{pageId}")
+    public R<Boolean> deletePage(@PathVariable String id, @PathVariable String pageId) {
+        visualService.deletePage(id, pageId);
         return R.ok(true);
     }
 

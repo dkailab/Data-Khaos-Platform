@@ -923,6 +923,7 @@ export interface VisualDashboardItem {
   dashboardId?: string
   /** 所属分析板ID */
   boardId?: string
+  pageId?: string
   title?: string
   /** BAR / LINE / PIE / SCATTER / HEATMAP / AREA / GAUGE / TREEMAP / BOXPLOT / MAP / TABLE / NUMBER */
   chartType?: ChartType
