@@ -58,6 +58,14 @@ public class VisualController {
         return R.ok(visualService.getDashboard(id));
     }
 
+    @Operation(summary = "看板查看态（默认最新发布快照；draft=true 草稿预览；versionId=历史快照）")
+    @GetMapping("/dashboard/{id}/view")
+    public R<com.datakhaos.visual.dto.DashboardViewDto> dashboardView(@PathVariable String id,
+                                                                      @RequestParam(required = false, defaultValue = "false") boolean draft,
+                                                                      @RequestParam(required = false) String versionId) {
+        return R.ok(visualService.view(id, draft, versionId));
+    }
+
     @Operation(summary = "新增仪表板")
     @PostMapping("/dashboard")
     public R<String> createDashboard(@RequestBody VisualDashboard dashboard) {
@@ -236,11 +244,10 @@ public class VisualController {
         return R.ok(visualService.boards(dashboardId));
     }
 
-    @Operation(summary = "新增分析板")
+    @Operation(summary = "新增分析板（返回新分析板ID）")
     @PostMapping("/board")
-    public R<Void> createBoard(@RequestBody VisualBoard board) {
-        visualService.createBoard(board);
-        return R.ok();
+    public R<String> createBoard(@RequestBody VisualBoard board) {
+        return R.ok(visualService.createBoard(board));
     }
 
     @Operation(summary = "修改分析板")

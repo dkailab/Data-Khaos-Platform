@@ -1,0 +1,222 @@
+/*
+ * Data Khaos BI 统一视觉主题
+ * 对齐 docs/paas-ui-design.md：浅灰白内容面、雾灰画布、低饱和蓝为主色，
+ * 留白 / 边界 / 字号承担层级，颜色优先表达操作与状态。
+ * 所有 BI 页面根节点添加 .bi-ui 即可获得统一变量与控件外观。
+ */
+
+.bi-ui {
+  --bi-bg: #f3f6fc;
+  --bi-surface: #ffffff;
+  --bi-surface-2: #f8fafd;
+  --bi-surface-3: #eef3fa;
+  --bi-canvas: #eef2f9;
+  --bi-border: #e2e8f2;
+  --bi-border-strong: #d0d9e8;
+  --bi-ink: #1e293b;
+  --bi-ink-2: #43536e;
+  --bi-ink-3: #7a89a1;
+  --bi-primary: #215dba;
+  --bi-primary-hover: #174a95;
+  --bi-primary-soft: #e7f0ff;
+  --bi-primary-ring: rgba(33, 93, 186, 0.16);
+  --bi-success: #14724f;
+  --bi-success-soft: #e7f6ee;
+  --bi-warning: #855810;
+  --bi-warning-soft: #fff3d7;
+  --bi-danger: #ab3741;
+  --bi-danger-soft: #fcecef;
+  --bi-purple: #6a45c2;
+  --bi-purple-soft: #f0ebff;
+  --bi-teal: #0f7285;
+  --bi-teal-soft: #e3f4f7;
+  --bi-header-bg: #ffffff;
+  --bi-aside-bg: #fbfcfe;
+  --bi-shadow-1: 0 1px 2px rgba(29, 51, 86, 0.05);
+  --bi-shadow-2: 0 2px 6px rgba(29, 51, 86, 0.06), 0 12px 28px -18px rgba(29, 51, 86, 0.28);
+  --bi-shadow-pop: 0 8px 30px -8px rgba(20, 39, 78, 0.22), 0 2px 6px rgba(20, 39, 78, 0.06);
+  --bi-radius-sm: 6px;
+  --bi-radius: 8px;
+  --bi-radius-lg: 12px;
+  --bi-font: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif;
+  --bi-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  /* 图表调色板（低饱和、可区分、打印友好） */
+  --bi-chart-1: #3b73c9;
+  --bi-chart-2: #3aa88a;
+  --bi-chart-3: #e0a43a;
+  --bi-chart-4: #8b6fd1;
+  --bi-chart-5: #d96b78;
+  --bi-chart-6: #4ea7c9;
+  --bi-chart-7: #5c7fa8;
+  --bi-chart-8: #8fb552;
+
+  color: var(--bi-ink);
+  font-family: var(--bi-font);
+  -webkit-font-smoothing: antialiased;
+  font-size: 14px;
+  line-height: 1.5;
+
+  /* Element Plus 主题映射 */
+  --el-color-primary: var(--bi-primary);
+  --el-color-primary-light-3: #5787cd;
+  --el-color-primary-light-5: #8bade1;
+  --el-color-primary-light-7: #b6ccec;
+  --el-color-primary-light-8: #d5e2f5;
+  --el-color-primary-light-9: var(--bi-primary-soft);
+  --el-color-primary-dark-2: var(--bi-primary-hover);
+  --el-color-success: var(--bi-success);
+  --el-color-warning: var(--bi-warning);
+  --el-color-danger: var(--bi-danger);
+  --el-text-color-primary: var(--bi-ink);
+  --el-text-color-regular: var(--bi-ink-2);
+  --el-text-color-secondary: var(--bi-ink-3);
+  --el-border-color: var(--bi-border-strong);
+  --el-border-color-light: var(--bi-border);
+  --el-border-color-lighter: var(--bi-border);
+  --el-fill-color-blank: var(--bi-surface);
+  --el-fill-color-light: var(--bi-surface-2);
+  --el-bg-color: var(--bi-surface);
+}
+
+.bi-ui.theme-dark {
+  --bi-bg: #0d1424;
+  --bi-surface: #141c2e;
+  --bi-surface-2: #1a2337;
+  --bi-surface-3: #212c43;
+  --bi-canvas: #0b1120;
+  --bi-border: #253048;
+  --bi-border-strong: #31405e;
+  --bi-ink: #e7edf8;
+  --bi-ink-2: #b3c0d6;
+  --bi-ink-3: #7f8faa;
+  --bi-primary: #6ea2f0;
+  --bi-primary-hover: #8bb6f5;
+  --bi-primary-soft: rgba(59, 115, 201, 0.22);
+  --bi-primary-ring: rgba(110, 162, 240, 0.25);
+  --bi-success: #4cc79b;
+  --bi-success-soft: rgba(76, 199, 155, 0.16);
+  --bi-warning: #e6b45a;
+  --bi-warning-soft: rgba(230, 180, 90, 0.16);
+  --bi-danger: #ec7c86;
+  --bi-danger-soft: rgba(236, 124, 134, 0.16);
+  --bi-purple: #a88df0;
+  --bi-purple-soft: rgba(168, 141, 240, 0.16);
+  --bi-teal: #56c1d4;
+  --bi-teal-soft: rgba(86, 193, 212, 0.16);
+  --bi-header-bg: #111a2c;
+  --bi-aside-bg: #111a2c;
+  --bi-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --bi-shadow-2: 0 2px 6px rgba(0, 0, 0, 0.3), 0 16px 34px -20px rgba(0, 0, 0, 0.65);
+  --bi-shadow-pop: 0 10px 34px -8px rgba(0, 0, 0, 0.6);
+
+  --el-text-color-primary: var(--bi-ink);
+  --el-text-color-regular: var(--bi-ink-2);
+  --el-text-color-secondary: var(--bi-ink-3);
+  --el-border-color: var(--bi-border-strong);
+  --el-border-color-light: var(--bi-border);
+  --el-border-color-lighter: var(--bi-border);
+  --el-fill-color-blank: var(--bi-surface);
+  --el-fill-color-light: var(--bi-surface-2);
+  --el-bg-color: var(--bi-surface);
+}
+
+.bi-ui * { box-sizing: border-box; }
+.bi-ui .bi-num { font-variant-numeric: tabular-nums; }
+.bi-ui .bi-mono { font-family: var(--bi-mono); }
+
+/* ---------- 通用控件 ---------- */
+.bi-ui .el-button {
+  border-radius: var(--bi-radius);
+  font-weight: 500;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease;
+}
+.bi-ui .el-button.is-circle { width: 30px; height: 30px; padding: 0; }
+.bi-ui .el-input__wrapper,
+.bi-ui .el-select__wrapper,
+.bi-ui .el-textarea__inner {
+  border-radius: var(--bi-radius);
+  box-shadow: 0 0 0 1px var(--bi-border-strong) inset;
+  background: var(--bi-surface);
+}
+.bi-ui .el-input__wrapper:hover,
+.bi-ui .el-select__wrapper:hover { box-shadow: 0 0 0 1px var(--bi-ink-3) inset; }
+.bi-ui .el-input__wrapper.is-focus,
+.bi-ui .el-select__wrapper.is-focused { box-shadow: 0 0 0 1px var(--bi-primary) inset, 0 0 0 3px var(--bi-primary-ring); }
+.bi-ui .el-dialog { border-radius: 14px; overflow: hidden; background: var(--bi-surface); }
+.bi-ui .el-dialog__header { margin-right: 0; padding: 18px 22px 12px; border-bottom: 1px solid var(--bi-border); }
+.bi-ui .el-dialog__title { font-size: 15px; font-weight: 650; color: var(--bi-ink); }
+.bi-ui .el-dialog__body { padding: 18px 22px; color: var(--bi-ink-2); }
+.bi-ui .el-dialog__footer { padding: 12px 22px 18px; border-top: 1px solid var(--bi-border); }
+.bi-ui .el-drawer { background: var(--bi-surface); }
+.bi-ui .el-drawer__header { margin-bottom: 0; padding: 18px 22px 14px; border-bottom: 1px solid var(--bi-border); color: var(--bi-ink); font-weight: 650; font-size: 15px; }
+.bi-ui .el-drawer__body { padding: 16px 22px; }
+.bi-ui .el-tag { border-radius: 6px; font-weight: 550; }
+.bi-ui .el-table { --el-table-header-bg-color: var(--bi-surface-2); --el-table-border-color: var(--bi-border); --el-table-row-hover-bg-color: var(--bi-primary-soft); background: transparent; }
+.bi-ui .el-table th.el-table__cell { font-weight: 600; color: var(--bi-ink-3); font-size: 12px; }
+.bi-ui .el-table td.el-table__cell { color: var(--bi-ink-2); }
+.bi-ui .el-table__inner-wrapper::before { display: none; }
+
+/* ---------- 小部件 ---------- */
+.bi-ui .bi-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; border-radius: var(--bi-radius);
+  border: 1px solid transparent; background: transparent; color: var(--bi-ink-2);
+  cursor: pointer; transition: all .15s ease; padding: 0;
+}
+.bi-ui .bi-icon-btn:hover { background: var(--bi-surface-3); color: var(--bi-ink); }
+.bi-ui .bi-icon-btn.active { background: var(--bi-primary-soft); color: var(--bi-primary); }
+.bi-ui .bi-icon-btn:disabled { opacity: .4; cursor: not-allowed; }
+
+.bi-ui .bi-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 22px; padding: 0 8px; border-radius: 6px;
+  font-size: 11.5px; font-weight: 600; white-space: nowrap; letter-spacing: .1px;
+}
+.bi-ui .bi-badge.blue { background: var(--bi-primary-soft); color: var(--bi-primary); }
+.bi-ui .bi-badge.green { background: var(--bi-success-soft); color: var(--bi-success); }
+.bi-ui .bi-badge.amber { background: var(--bi-warning-soft); color: var(--bi-warning); }
+.bi-ui .bi-badge.red { background: var(--bi-danger-soft); color: var(--bi-danger); }
+.bi-ui .bi-badge.purple { background: var(--bi-purple-soft); color: var(--bi-purple); }
+.bi-ui .bi-badge.teal { background: var(--bi-teal-soft); color: var(--bi-teal); }
+.bi-ui .bi-badge.gray { background: var(--bi-surface-3); color: var(--bi-ink-2); }
+
+.bi-ui .bi-seg {
+  display: inline-flex; align-items: center; gap: 2px; padding: 3px;
+  background: var(--bi-surface-3); border-radius: 9px;
+}
+.bi-ui .bi-seg > button, .bi-ui .bi-seg > .seg-item {
+  border: none; background: transparent; cursor: pointer;
+  height: 28px; padding: 0 12px; border-radius: 7px;
+  font-size: 12.5px; color: var(--bi-ink-3); display: inline-flex; align-items: center; gap: 5px;
+  transition: all .15s ease; font-family: inherit; white-space: nowrap;
+}
+.bi-ui .bi-seg > button:hover, .bi-ui .bi-seg > .seg-item:hover { color: var(--bi-ink); }
+.bi-ui .bi-seg > button.active, .bi-ui .bi-seg > .seg-item.active {
+  background: var(--bi-surface); color: var(--bi-primary); font-weight: 600;
+  box-shadow: 0 1px 2px rgba(29, 51, 86, .12);
+}
+
+.bi-ui .bi-panel {
+  background: var(--bi-surface);
+  border: 1px solid var(--bi-border);
+  border-radius: var(--bi-radius-lg);
+  box-shadow: var(--bi-shadow-1);
+}
+
+.bi-ui .bi-scroll { scrollbar-width: thin; scrollbar-color: var(--bi-border-strong) transparent; }
+.bi-ui .bi-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+.bi-ui .bi-scroll::-webkit-scrollbar-thumb { background: var(--bi-border-strong); border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
+.bi-ui .bi-scroll::-webkit-scrollbar-track { background: transparent; }
+
+.bi-ui .bi-empty {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; color: var(--bi-ink-3); font-size: 13px; padding: 28px 16px; text-align: center;
+}
+
+/* 进入动画 */
+@keyframes bi-fade-up {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.bi-ui .bi-fade { animation: bi-fade-up .22s ease both; }

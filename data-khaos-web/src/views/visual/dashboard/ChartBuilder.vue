@@ -1,5 +1,5 @@
 <template>
-  <div class="bi-chart-builder" :class="[`theme-${theme}`]">
+  <div class="bi-chart-builder bi-ui" :class="[`theme-${theme}`]">
     <!-- ==================== 顶部栏 ==================== -->
     <header class="cb-header">
       <div class="cb-header-left">
@@ -311,9 +311,14 @@
             :theme="theme"
           />
           <div v-else-if="!loading" class="cb-preview-empty">
-            <el-icon :size="44"><DataLine /></el-icon>
+            <span class="cb-empty-orb"><el-icon :size="30"><DataLine /></el-icon></span>
             <template v-if="!primaryModelId">
-              <p>从左侧模型资产池选择模型，点击或拖入指标/维度开始绘图</p>
+              <p class="cb-empty-title">选择模型，开始搭建图表</p>
+              <div class="cb-empty-steps">
+                <span><b>1</b> 展开左侧模型</span>
+                <span><b>2</b> 点击或拖入指标 / 维度</span>
+                <span><b>3</b> 自动生成并实时预览</span>
+              </div>
             </template>
             <template v-else-if="!hasQueryFields">
               <p>请至少选择一个指标</p>
@@ -374,6 +379,15 @@
             <div class="cb-style-row">
               <span>小数位</span>
               <el-input-number v-model="styleCfg.decimalDigits" :min="0" :max="6" size="small" />
+            </div>
+            <div class="cb-style-row">
+              <span>数值格式</span>
+              <el-select v-model="styleCfg.valueFormat" size="small" style="width: 100px">
+                <el-option label="原始" value="NONE" />
+                <el-option label="万" value="WAN" />
+                <el-option label="亿" value="YI" />
+                <el-option label="百分比" value="PERCENT" />
+              </el-select>
             </div>
           </div>
 
@@ -856,6 +870,7 @@ interface BuilderStyleCfg {
   colorTheme: string
   labelShow: boolean
   decimalDigits: number
+  valueFormat: string
 }
 
 const styleCfg = reactive<BuilderStyleCfg>({
@@ -864,6 +879,7 @@ const styleCfg = reactive<BuilderStyleCfg>({
   colorTheme: 'default',
   labelShow: false,
   decimalDigits: 2,
+  valueFormat: 'NONE',
 })
 
 /* ============ 保存 ============ */
@@ -1544,4 +1560,62 @@ onBeforeUnmount(() => {
 .cb-style-body::-webkit-scrollbar-thumb,
 .cb-sql-text::-webkit-scrollbar-thumb,
 .cb-chart-types::-webkit-scrollbar-thumb { background: var(--card-border); border-radius: 3px; }
+
+/* ============ BI 主题对齐（Data Khaos） ============ */
+.bi-chart-builder.bi-ui {
+  --bg: var(--bi-bg);
+  --card-bg: var(--bi-surface);
+  --card-border: var(--bi-border);
+  --text-1: var(--bi-ink);
+  --text-2: var(--bi-ink-2);
+  --text-3: var(--bi-ink-3);
+  --header-bg: var(--bi-header-bg);
+  --aside-bg: var(--bi-aside-bg);
+  --shelf-bg: var(--bi-surface);
+  --accent: var(--bi-primary);
+  --dim-color: var(--bi-primary);
+  --metric-color: var(--bi-teal);
+  --filter-color: var(--bi-purple);
+  --danger: var(--bi-danger);
+  --warning: var(--bi-warning);
+  margin: calc(-1 * clamp(12px, 2.5vw, 28px));
+  height: calc(100dvh - 57px);
+  min-height: 560px;
+  font-family: var(--bi-font);
+}
+.bi-chart-builder.bi-ui .cb-header { height: 54px; }
+.bi-chart-builder.bi-ui .cb-aside-title,
+.bi-chart-builder.bi-ui .cb-style .cb-aside-title { font-weight: 650; }
+.bi-chart-builder.bi-ui .cb-chart-types {
+  background: var(--bi-surface);
+  border-bottom: 1px solid var(--bi-border);
+  border-radius: 10px;
+  margin: 10px 12px 0;
+  padding: 4px;
+}
+.bi-chart-builder.bi-ui .cb-chart-type-item { border-radius: 8px; }
+.bi-chart-builder.bi-ui .cb-chart-type-item.active { background: var(--bi-primary-soft); color: var(--bi-primary); }
+.bi-chart-builder.bi-ui .cb-canvas { gap: 10px; }
+.bi-chart-builder.bi-ui .cb-preview {
+  margin: 0 12px 12px;
+  border: 1px solid var(--bi-border);
+  border-radius: 12px;
+  background: var(--bi-surface);
+  box-shadow: var(--bi-shadow-1);
+}
+.bi-chart-builder.bi-ui .cb-preview-empty { gap: 10px; }
+.bi-chart-builder.bi-ui .cb-preview-empty .cb-empty-orb {
+  width: 58px; height: 58px; border-radius: 18px; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--bi-primary-soft); color: var(--bi-primary); margin-bottom: 2px;
+}
+.bi-chart-builder.bi-ui .cb-empty-title { font-size: 14px; font-weight: 650; color: var(--bi-ink); margin: 0; }
+.bi-chart-builder.bi-ui .cb-empty-steps { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 2px; }
+.bi-chart-builder.bi-ui .cb-empty-steps span {
+  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 8px;
+  background: var(--bi-surface-2); border: 1px solid var(--bi-border); color: var(--bi-ink-2); font-size: 11.5px;
+}
+.bi-chart-builder.bi-ui .cb-empty-steps b {
+  width: 16px; height: 16px; border-radius: 50%; background: var(--bi-primary-soft); color: var(--bi-primary);
+  display: inline-flex; align-items: center; justify-content: center; font-size: 10px;
+}
 </style>

@@ -46,6 +46,9 @@ public class VisualDashboard extends BaseEntity {
     private java.util.List<String> collaborators;
     @com.baomidou.mybatisplus.annotation.TableField(exist = false)
     private Integer collaboratorCount;
+    /** 看板引用的数据集名称（列表展示用瞬时字段） */
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private java.util.List<String> datasets;
     private Integer status;
 
     /** 当前版本号 */

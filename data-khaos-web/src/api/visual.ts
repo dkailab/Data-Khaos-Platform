@@ -2,6 +2,7 @@ import request, { del, get, post, put } from './request'
 import type {
   AdhocExecuteResponse,
   AdhocQueryRequest,
+  DashboardBoard,
   PageResult,
   QueryResult,
   VisualAdhocHistory,
@@ -42,7 +43,34 @@ export function myFavoriteDashboards() {
 }
 
 /** 看板页面（多标签页） */
-export interface DashboardPage { id: string; dashboardId: string; pageName?: string; pageCode?: string; sortOrder?: number }
+export interface DashboardPage {
+  id: string
+  dashboardId: string
+  pageName?: string
+  pageCode?: string
+  sortOrder?: number
+  canvasWidth?: number
+  canvasHeight?: number
+  canvasBg?: string
+  status?: number
+}
+
+/** 看板查看态：默认只读最新发布快照（draft=true 草稿预览；versionId=历史版本快照） */
+export interface DashboardViewData {
+  viewMode: 'PUBLISHED' | 'VERSION' | 'DRAFT' | 'LEGACY' | 'UNPUBLISHED'
+  dashboard: VisualDashboard
+  boards: DashboardBoard[]
+  pages: DashboardPage[]
+  items: VisualDashboardItem[]
+  publishedVersion?: number
+  publishedAt?: string
+  publishNote?: string
+  latestVersion?: number
+}
+
+export function viewDashboard(id: string, params?: { draft?: boolean; versionId?: string }) {
+  return get<DashboardViewData>(`/visual/dashboard/${id}/view`, params)
+}
 export function listDashboardPages(dashboardId: string) {
   return get<DashboardPage[]>(`/visual/dashboard/${dashboardId}/pages`)
 }
@@ -228,9 +256,9 @@ export function listBoards(dashboardId: string) {
   return get<VisualBoard[]>(`/visual/board/${dashboardId}`)
 }
 
-/** 新增分析板 */
+/** 新增分析板（返回新分析板ID） */
 export function createBoard(data: VisualBoard) {
-  return post<void>('/visual/board', data)
+  return post<string>('/visual/board', data)
 }
 
 /** 修改分析板 */

@@ -1,5 +1,5 @@
 <template>
-  <div class="dataset-list-page">
+  <div class="dataset-list-page bi-ui">
     <div class="page-header">
       <div class="header-left">
         <h2 class="page-title">{{ t('数据集管理') }}</h2>
@@ -143,26 +143,26 @@ onMounted(load)
 </script>
 
 <style scoped>
-.dataset-list-page { padding: 24px; background: #f8fafc; min-height: 100vh; }
-.page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
-.page-title { font-size: 24px; font-weight: 700; color: #1a1d27; margin: 0; }
-.page-subtitle { font-size: 13px; color: #6b7280; margin: 4px 0 0 0; }
+.dataset-list-page { padding: 0; background: transparent; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
+.page-header { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 4px; }
+.page-title { font-size: 22px; font-weight: 700; letter-spacing: -0.3px; color: var(--bi-ink); margin: 0; }
+.page-subtitle { font-size: 13px; color: var(--bi-ink-3); margin: 4px 0 0 0; }
 .filter-bar { display: flex; gap: 12px; margin-bottom: 20px; }
 .dataset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
-.dataset-card { background: #fff; border: 1px solid #ebeef5; border-radius: 12px; padding: 16px; cursor: pointer; transition: all 0.25s; }
-.dataset-card:hover { border-color: #4f9df9; box-shadow: 0 8px 24px rgba(79,157,249,0.12); transform: translateY(-2px); }
+.dataset-card { background: var(--bi-surface); border: 1px solid var(--bi-border); border-radius: 14px; padding: 16px; cursor: pointer; transition: all 0.2s ease; box-shadow: var(--bi-shadow-1); }
+.dataset-card:hover { border-color: var(--bi-border-strong); box-shadow: var(--bi-shadow-2); transform: translateY(-2px); }
 .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .card-type-tag { padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; }
-.type-sql { background: #eff6ff; color: #3b82f6; }
-.type-model { background: #f0fdf4; color: #22c55e; }
+.type-sql { background: var(--bi-primary-soft); color: var(--bi-primary); }
+.type-model { background: var(--bi-teal-soft); color: var(--bi-teal); }
 .more-btn { opacity: 0; }
 .dataset-card:hover .more-btn { opacity: 1; }
-.card-name { font-size: 16px; font-weight: 600; color: #1a1d27; margin-bottom: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card-desc { font-size: 13px; color: #6b7280; margin-bottom: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-name { font-size: 15px; font-weight: 650; color: var(--bi-ink); margin-bottom: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-desc { font-size: 12.5px; color: var(--bi-ink-3); margin-bottom: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-fields { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 12px; }
 .more-fields { font-size: 11px; color: #909399; align-self: center; }
-.card-footer { display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid #f0f0f0; }
-.card-version, .card-time { font-size: 11px; color: #909399; }
+.card-footer { display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--bi-border); }
+.card-version, .card-time { font-size: 11px; color: var(--bi-ink-3); }
 .card-time { margin-left: auto; }
 .pager { margin-top: 24px; justify-content: flex-end; }
 </style>

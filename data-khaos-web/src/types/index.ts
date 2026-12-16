@@ -754,6 +754,8 @@ export interface DashboardBoard {
   id: string
   dashboardId?: string
   name: string
+  /** 后端字段：分析板标题 */
+  boardName?: string
   /** 图标 */
   icon?: string
   /** 画布/布局模式: CANVAS(自由画布) / GRID(网格布局) */
@@ -801,6 +803,9 @@ export interface ItemDimension {
   fieldName: string
   dateFormat?: string
   sort?: string
+  /** 字段来源：PUBLIC 公共池 / PRIVATE 数据集私有 */
+  source?: 'PUBLIC' | 'PRIVATE' | string
+  itemId?: string
 }
 
 export interface ItemMetric {
@@ -810,6 +815,10 @@ export interface ItemMetric {
   expression?: string
   format?: string
   decimalDigits?: number
+  /** 字段来源：PUBLIC 公共池 / PRIVATE 数据集私有 */
+  source?: 'PUBLIC' | 'PRIVATE' | string
+  itemId?: string
+  alias?: string
 }
 
 export interface ItemFilter {
@@ -897,6 +906,8 @@ export interface VisualDashboard {
   lastEditor?: string
   collaborators?: string[]
   collaboratorCount?: number
+  /** 看板引用的数据集名称 */
+  datasets?: string[]
   createTime?: string
   updateTime?: string
 }
@@ -904,6 +915,8 @@ export interface VisualDashboard {
 /** 组件图表类型 */
 export type ChartType =
   | 'BAR'
+  | 'BAR_H'
+  | 'STACK_BAR'
   | 'LINE'
   | 'PIE'
   | 'SCATTER'
@@ -917,6 +930,7 @@ export type ChartType =
   | 'NUMBER'
   | 'FUNNEL'
   | 'RADAR'
+  | 'COMBO'
 
 export interface VisualDashboardItem {
   id?: string
@@ -973,8 +987,12 @@ export interface VisualDashboardVersion {
   itemsJson?: string
   /** 分析板快照(JSON数组字符串) */
   boardsJson?: string
+  /** 页面标签快照(JSON数组字符串) */
+  pagesJson?: string
   remark?: string
   createBy?: string
+  /** 发布人名称（后端补充） */
+  publisherName?: string
   createTime?: string
 }
 

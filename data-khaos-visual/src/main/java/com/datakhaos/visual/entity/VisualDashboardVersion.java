@@ -37,9 +37,16 @@ public class VisualDashboardVersion extends BaseEntity {
     /** 分析板快照（JSON 数组） */
     private String boardsJson;
 
+    /** 页面标签快照（JSON 数组） */
+    private String pagesJson;
+
     /** 发布说明 */
     private String remark;
 
-    /** 发布人 */
+    /** 发布人（用户ID） */
     private String createBy;
+
+    /** 发布人名称（列表展示用瞬时字段） */
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private String publisherName;
 }

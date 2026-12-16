@@ -39,6 +39,17 @@ function linkLocation(path: string) {
     || path.startsWith('/realtime/') || path === '/project-workspace') ? projectLocation(path, project) : path
 }
 const portalHome = computed(() => route.name === 'Dashboard')
+/** 看板查看/编辑属于沉浸式工作区，进入时自动收起左侧导航，离开后恢复原状态 */
+const focusWorkspace = computed(() => /^\/visual\/dashboard\/(view|edit)\//.test(route.path))
+let sidebarBeforeFocus = false
+watch(focusWorkspace, (focus, wasFocus) => {
+  if (focus) {
+    sidebarBeforeFocus = sidebarCollapsed.value
+    sidebarCollapsed.value = true
+  } else if (wasFocus) {
+    sidebarCollapsed.value = sidebarBeforeFocus
+  }
+}, { immediate: true })
 const sidebarLabel = computed(() => t(sidebarCollapsed.value ? 'shell.expandSidebar' : 'shell.collapseSidebar'))
 const currentLocaleLabel = computed(() => LOCALE_LABELS[getLocale()])
 
