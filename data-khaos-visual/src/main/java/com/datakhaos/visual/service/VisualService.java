@@ -110,6 +110,7 @@ public class VisualService {
             }
         }
         LambdaQueryWrapper<VisualDashboard> wrapper = new LambdaQueryWrapper<VisualDashboard>()
+                .eq(VisualDashboard::getDeleted, 0)
                 .eq("OWNED".equals(mode), VisualDashboard::getCreateBy, userId)
                 .in("FAVORITE".equals(mode), VisualDashboard::getId, favoriteIds.isEmpty() ? List.of("-") : favoriteIds)
                 .eq(projectFilter != null, VisualDashboard::getProjectId, projectFilter)
@@ -359,6 +360,15 @@ public class VisualService {
 
     public VisualDashboard getDashboard(String id) {
         VisualDashboard dashboard = dashboardMapper.selectById(id);
+        if (dashboard == null || Integer.valueOf(1).equals(dashboard.getDeleted())) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "仪表板不存在: " + id);
+        }
+        return dashboard;
+    }
+
+    /** 读取包含回收站记录在内的原始看板行（仅恢复/彻底删除使用）。 */
+    private VisualDashboard getRawDashboard(String id) {
+        VisualDashboard dashboard = dashboardMapper.selectById(id);
         if (dashboard == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "仪表板不存在: " + id);
         }
@@ -381,6 +391,7 @@ public class VisualService {
         copy.setProjectId(source.getProjectId());
         copy.setStatus(1);
         copy.setVersion(0);
+        copy.setDeleted(0);
         copy.setCreateBy(userId);
         dashboardMapper.insert(copy);
 
@@ -461,6 +472,7 @@ public class VisualService {
         created.setProjectId(dashboard.getProjectId());
         created.setStatus(1);
         created.setVersion(0);
+        created.setDeleted(0);
         created.setCreateBy(userId);
         dashboardMapper.insert(created);
         return created.getId();
@@ -488,23 +500,72 @@ public class VisualService {
         dashboardMapper.updateById(update);
     }
 
+    /** 删除看板：移入回收站（保留分析板/组件/页面/版本快照，可恢复）；协作、收藏与分享立即失效。 */
     @Transactional(rollbackFor = Exception.class)
     public void deleteDashboard(String id) {
         access.requireManage(getDashboard(id), access.currentUserId());
-        itemMapper.delete(new LambdaQueryWrapper<VisualDashboardItem>()
-                .eq(VisualDashboardItem::getDashboardId, id));
-        boardMapper.delete(new LambdaQueryWrapper<VisualBoard>()
-                .eq(VisualBoard::getDashboardId, id));
-        versionMapper.delete(new LambdaQueryWrapper<VisualDashboardVersion>()
-                .eq(VisualDashboardVersion::getDashboardId, id));
-        pageMapper.delete(new LambdaQueryWrapper<VisualDashboardPage>()
-                .eq(VisualDashboardPage::getDashboardId, id));
+        VisualDashboard update = new VisualDashboard();
+        update.setId(id);
+        update.setDeleted(1);
+        dashboardMapper.updateById(update);
         collaboratorMapper.delete(new LambdaQueryWrapper<VisualDashboardCollaborator>()
                 .eq(VisualDashboardCollaborator::getDashboardId, id));
         favoriteMapper.delete(new LambdaQueryWrapper<VisualDashboardFavorite>()
                 .eq(VisualDashboardFavorite::getDashboardId, id));
         shareMapper.delete(new LambdaQueryWrapper<VisualDashboardShare>()
                 .eq(VisualDashboardShare::getDashboardId, id));
+    }
+
+    /** 回收站分页：管理员看全部已删除看板，普通用户看自己删除的看板。 */
+    public PageResult<VisualDashboard> recycleBin(long current, long size, String keyword) {
+        String userId = access.currentUserId();
+        boolean admin = access.isAdmin(userId);
+        Page<VisualDashboard> page = dashboardMapper.selectPage(new Page<>(current, size),
+                new LambdaQueryWrapper<VisualDashboard>()
+                        .eq(VisualDashboard::getDeleted, 1)
+                        .eq(!admin, VisualDashboard::getCreateBy, userId)
+                        .like(StrUtil.isNotBlank(keyword), VisualDashboard::getName, keyword)
+                        .orderByDesc(VisualDashboard::getUpdateTime));
+        for (VisualDashboard row : page.getRecords()) {
+            boolean owner = userId.equals(row.getCreateBy());
+            row.setCanManage(admin || owner);
+            row.setCanEdit(false);
+        }
+        enrichDashboards(page.getRecords());
+        return PageResult.of(page.getCurrent(), page.getSize(), page.getTotal(), page.getRecords());
+    }
+
+    /** 从回收站恢复看板。 */
+    @Transactional(rollbackFor = Exception.class)
+    public void restoreDashboard(String id) {
+        String userId = access.currentUserId();
+        VisualDashboard dashboard = getRawDashboard(id);
+        if (!Integer.valueOf(1).equals(dashboard.getDeleted())) {
+            throw new BusinessException("看板不在回收站中");
+        }
+        access.requireManage(dashboard, userId);
+        VisualDashboard update = new VisualDashboard();
+        update.setId(id);
+        update.setDeleted(0);
+        dashboardMapper.updateById(update);
+    }
+
+    /** 彻底删除回收站中的看板及其全部关联数据（不可恢复）。 */
+    @Transactional(rollbackFor = Exception.class)
+    public void purgeDashboard(String id) {
+        String userId = access.currentUserId();
+        VisualDashboard dashboard = getRawDashboard(id);
+        if (!Integer.valueOf(1).equals(dashboard.getDeleted())) {
+            throw new BusinessException("请先将看板删除到回收站再彻底删除");
+        }
+        access.requireManage(dashboard, userId);
+        itemMapper.delete(new LambdaQueryWrapper<VisualDashboardItem>().eq(VisualDashboardItem::getDashboardId, id));
+        boardMapper.delete(new LambdaQueryWrapper<VisualBoard>().eq(VisualBoard::getDashboardId, id));
+        versionMapper.delete(new LambdaQueryWrapper<VisualDashboardVersion>().eq(VisualDashboardVersion::getDashboardId, id));
+        pageMapper.delete(new LambdaQueryWrapper<VisualDashboardPage>().eq(VisualDashboardPage::getDashboardId, id));
+        collaboratorMapper.delete(new LambdaQueryWrapper<VisualDashboardCollaborator>().eq(VisualDashboardCollaborator::getDashboardId, id));
+        favoriteMapper.delete(new LambdaQueryWrapper<VisualDashboardFavorite>().eq(VisualDashboardFavorite::getDashboardId, id));
+        shareMapper.delete(new LambdaQueryWrapper<VisualDashboardShare>().eq(VisualDashboardShare::getDashboardId, id));
         dashboardMapper.deleteById(id);
     }
 
@@ -1633,10 +1694,12 @@ public class VisualService {
             meta.setReason("分享链接已过期");
             return meta;
         }
-        VisualDashboard dashboard = dashboardMapper.selectById(share.getDashboardId());
-        if (dashboard == null) {
+        VisualDashboard dashboard;
+        try {
+            dashboard = getDashboard(share.getDashboardId());
+        } catch (BusinessException e) {
             meta.setValid(false);
-            meta.setReason("看板不存在");
+            meta.setReason("看板不存在或已删除");
             return meta;
         }
         meta.setDashboardName(dashboard.getName());

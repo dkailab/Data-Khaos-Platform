@@ -52,6 +52,11 @@
         <el-tooltip content="刷新" placement="bottom">
           <button class="bi-icon-btn" @click="refreshAll"><el-icon><Refresh /></el-icon></button>
         </el-tooltip>
+        <el-tooltip v-if="(dashboard.refreshInterval || 0) > 0 && viewMode !== 'UNPUBLISHED'" :content="autoRefresh ? '暂停自动刷新' : '恢复自动刷新'" placement="bottom">
+          <button class="bi-icon-btn" :class="{ active: !autoRefresh }" @click="toggleAutoRefresh">
+            <el-icon><VideoPause v-if="autoRefresh" /><VideoPlay v-else /></el-icon>
+          </button>
+        </el-tooltip>
         <el-tooltip content="切换深浅色" placement="bottom">
           <button class="bi-icon-btn" @click="toggleTheme">
             <el-icon><Sunny v-if="theme === 'dark'" /><Moon v-else /></el-icon>
@@ -154,6 +159,9 @@
           <i @click="clearLinkage">×</i>
         </span>
       </div>
+      <button class="v-link-btn" :disabled="saveExploreLoading" @click="saveExploreAsDashboard">
+        <el-icon><FolderAdd /></el-icon>另存为新看板
+      </button>
       <button class="v-link-btn" @click="resetExplore"><el-icon><RefreshLeft /></el-icon>{{ t('dbView.resetExplore') }}</button>
     </div>
 
@@ -191,6 +199,9 @@
               </el-tooltip>
               <el-tooltip v-if="results[item.id || '']?.rows?.length" content="导出 CSV" placement="top">
                 <button class="bi-icon-btn sm" @click.stop="exportItemCsv(item)"><el-icon><Download /></el-icon></button>
+              </el-tooltip>
+              <el-tooltip v-if="results[item.id || '']?.rows?.length" content="导出 Excel" placement="top">
+                <button class="bi-icon-btn sm" @click.stop="exportItemExcel(item)"><el-icon><Document /></el-icon></button>
               </el-tooltip>
               <el-tooltip v-if="item.id && results[item.id] && canExportImage(item)" content="导出图片" placement="top">
                 <button class="bi-icon-btn sm" @click.stop="exportItemImage(item)"><el-icon><Picture /></el-icon></button>
@@ -261,6 +272,7 @@
         <el-empty v-else-if="!drillLoading" :description="t('dbView.noDetail')" :image-size="60" />
       </div>
       <template #footer>
+        <el-button :icon="Document" :disabled="drillLoading || !drillResult" @click="exportDrillExcel">导出 Excel</el-button>
         <el-button :icon="Download" :disabled="drillLoading || !drillResult" :loading="drillExporting" @click="exportDrill">{{ t('dbView.export') }}</el-button>
         <el-button type="primary" @click="drillDialog = false">{{ t('dbView.close') }}</el-button>
       </template>
@@ -299,17 +311,18 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
-  Aim, ArrowLeft, DataAnalysis, DataLine, Download, Edit, Filter, FullScreen, Grid, Histogram, Location, MagicStick,
-  Moon, Odometer, Operation, Picture, PieChart, Plus, Refresh, RefreshLeft, Share, Sunny, Tickets, TrendCharts,
+  Aim, ArrowLeft, DataAnalysis, DataLine, Document, Download, Edit, Filter, FolderAdd, FullScreen, Grid, Histogram, Location, MagicStick,
+  Moon, Odometer, Operation, Picture, PieChart, Plus, Refresh, RefreshLeft, Share, Sunny, Tickets, TrendCharts, VideoPause, VideoPlay,
 } from '@element-plus/icons-vue'
 import ChartRenderer from '@/components/chart/ChartRenderer.vue'
 import { CHART_TYPE_LIST, buildDatasetQuery, chartTypeLabel, isDatasetConfig, parseDataConfig } from '@/components/chart/chartConfig'
 import { listPublishedDatasets, queryDatasetChart } from '@/api/dataset'
 import {
-  drillItem, drillShareItem, executeItem, executeShareItem, exportOrderDrill, exportShareOrderDrill,
+  createDashboard, drillItem, drillShareItem, executeItem, executeShareItem, exportOrderDrill, exportShareOrderDrill,
   getShareMeta, getShareView, isOrderDashboardItem, itemDrillRequest, ORDER_DASHBOARD_DATE,
-  ORDER_DASHBOARD_ID, viewDashboard, type DashboardPage, type DashboardViewData, type ItemDrillRequest,
+  ORDER_DASHBOARD_ID, saveDraft, viewDashboard, type DashboardPage, type DashboardViewData, type ItemDrillRequest,
 } from '@/api/visual'
+import { downloadXlsx } from '@/utils/xlsx'
 import ShareDialog from './ShareDialog.vue'
 import type { ChartType, DashboardBoard, QueryResult, VisualDashboard, VisualDashboardItem, VisualDataset } from '@/types'
 
@@ -381,6 +394,8 @@ const globalFilterValues = reactive<Record<string, any>>({})
 
 /* 探索态（仅当前会话内存，不落库） */
 const exploring = ref(false)
+const saveExploreLoading = ref(false)
+const autoRefresh = ref(true)
 const exploreFilters = ref<{ fieldCode: string; value: string }[]>([])
 const exploreField = ref('')
 const exploreValue = ref('')
@@ -450,7 +465,7 @@ const stageStyle = computed(() => ({
 
 function computeScale() {
   const wrapperWidth = canvasWrapperEl.value?.clientWidth || 1440
-  scale.value = Math.min(1, Math.max(0.42, (wrapperWidth - 40) / Math.max(1, contentBounds.value.width)))
+  scale.value = Math.min(1, Math.max(0.18, (wrapperWidth - 40) / Math.max(1, contentBounds.value.width)))
 }
 
 function getItemStyle(item: VisualDashboardItem) {
@@ -819,6 +834,29 @@ function exportItemCsv(item: VisualDashboardItem) {
   downloadCSV(resultToCSV(res), `${displayTitle(item) || '数据'}.csv`)
 }
 
+/** 结果集 → 表头中文别名 + 二维数据 */
+function resultToSheetData(result: QueryResult) {
+  const cols = (result.columns || []).map((c) => c.columnName ?? '')
+  const headers = cols.map((c) => datasetFieldLabels.value[c] || c)
+  const rows = (result.rows || []).map((row) => cols.map((c) => row[c] as any))
+  return { headers, rows }
+}
+function exportItemExcel(item: VisualDashboardItem) {
+  const res = item.id ? results[item.id] : undefined
+  if (!res) return
+  const { headers, rows } = resultToSheetData(res)
+  const title = displayTitle(item) || '数据'
+  downloadXlsx(`${title}.xlsx`, title, headers, rows)
+}
+function exportDrillExcel() {
+  if (!drillResult.value) return
+  const cols = drillColumns.value
+  const headers = cols.map((c) => datasetFieldLabels.value[c] || c)
+  const rows = (drillResult.value.rows || []).map((row) => cols.map((c) => row[c] as any))
+  const title = drillMeta.value ? `${drillMeta.value.title}-下钻` : '下钻明细'
+  downloadXlsx(`${title}.xlsx`, title, headers, rows)
+}
+
 /* 图表实例引用（用于导出 PNG） */
 const chartRefs = new Map<string, any>()
 function setChartRef(id: string | undefined, el: any) {
@@ -987,7 +1025,94 @@ async function loadAll() {
 function startItemAutoRefresh(item: VisualDashboardItem) {
   const sec = dashboard.value.refreshInterval || 0
   if (sec <= 0 || !item.id) return
-  refreshTimers[item.id] = setInterval(() => { void refreshItem(item) }, sec * 1000)
+  refreshTimers[item.id] = setInterval(() => {
+    // 手动暂停或浏览器标签页不可见时跳过本轮刷新
+    if (!autoRefresh.value || document.hidden) return
+    void refreshItem(item)
+  }, sec * 1000)
+}
+function toggleAutoRefresh() {
+  autoRefresh.value = !autoRefresh.value
+  ElMessage.success(autoRefresh.value ? '已恢复自动刷新' : '已暂停自动刷新')
+}
+
+/** 探索态另存为新看板：把临时图表类型与临时筛选固化到新看板草稿，归属当前用户 */
+async function saveExploreAsDashboard() {
+  if (isShare.value || !dashboard.value.name) return
+  if (viewMode.value === 'UNPUBLISHED' || viewMode.value === 'DRAFT') return
+  saveExploreLoading.value = true
+  try {
+    const baseName = dashboard.value.name.length > 190 ? dashboard.value.name.slice(0, 190) : dashboard.value.name
+    const name = `${baseName}（探索）`
+    const srcBoards = boards.value.length ? boards.value : [{ id: '__main', boardName: '主页' } as any]
+    const boardIdMap = new Map<string, string>()
+    const expBoards = srcBoards.map((b, i) => {
+      const tempId = `board_exp_${i + 1}`
+      if (b.id) boardIdMap.set(b.id, tempId)
+      return {
+        id: tempId,
+        boardName: b.boardName || b.name || `标签页 ${i + 1}`,
+        subtitle: (b as any).subtitle,
+        icon: b.icon,
+        boardType: (b as any).boardType,
+        layout: (b as any).layout,
+        sortOrder: i,
+        status: b.status ?? 1,
+      }
+    })
+    const firstBoardId = expBoards[0]?.id
+    const expItems = items.value.map((it, idx) => {
+      const dc = parseDataConfig(it)
+      const isDs = isDatasetConfig(dc)
+      const chartType = (it.id && exploreTypes[it.id]) || it.chartType
+      let dataConfig = it.dataConfig
+      if (isDs) {
+        const next: Record<string, any> = { ...dc }
+        if (!Array.isArray(next.filters)) next.filters = []
+        for (const ef of exploreFilters.value) {
+          if (!ef.value || !itemHasField(it, ef.fieldCode)) continue
+          const exists = next.filters.some((f: any) => {
+            const code = f.fieldCode || f.field
+            const val = Array.isArray(f.values) ? f.values[0] : f.value
+            return code === ef.fieldCode && String(val ?? '') === ef.value
+          })
+          if (!exists) next.filters.push({ fieldCode: ef.fieldCode, operator: 'LIKE', values: [ef.value] })
+        }
+        dataConfig = JSON.stringify(next)
+      }
+      return {
+        ...it,
+        id: `item_exp_${idx + 1}`,
+        boardId: (it.boardId && boardIdMap.get(it.boardId)) || firstBoardId,
+        pageId: undefined,
+        chartType,
+        dataConfig,
+      }
+    })
+    const layout = JSON.stringify({
+      canvasWidth: canvasWidth.value,
+      canvasHeight: canvasHeight.value,
+      canvasBg: canvasBg.value === 'var(--bi-bg)' ? '#f3f6fc' : canvasBg.value,
+      globalFilters: globalFilters.value.map((gf) => ({ ...gf })),
+    })
+    const newId = await createDashboard({ name, description: dashboard.value.description, layout })
+    if (!newId) throw new Error('创建看板失败')
+    await saveDraft(newId, {
+      name,
+      description: dashboard.value.description,
+      layout,
+      boards: expBoards,
+      items: expItems,
+      removedBoardIds: [],
+      removedItemIds: [],
+    })
+    ElMessage.success('已另存为新看板，正在进入编辑')
+    void router.push({ name: 'VisualDashboardEdit', params: { id: newId } })
+  } catch (e: any) {
+    ElMessage.error(e?.message || '另存失败')
+  } finally {
+    saveExploreLoading.value = false
+  }
 }
 function clearAllTimers() {
   Object.values(refreshTimers).forEach((timer) => clearInterval(timer))
@@ -1263,4 +1388,18 @@ onBeforeUnmount(() => {
 .v-share-card p { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--bi-ink-3); }
 .v-share-input-row { width: 100%; display: flex; gap: 8px; margin-top: 8px; }
 .v-share-input-row .el-input { flex: 1; }
+
+/* ==================== 窄屏适配 ==================== */
+.bi-view :deep(.el-dialog) { max-width: 94vw; }
+@media (max-width: 768px) {
+  .v-head { height: auto; min-height: 54px; flex-wrap: wrap; padding: 8px 10px; gap: 8px; }
+  .v-head-left { flex: 1; min-width: 0; }
+  .v-title { max-width: 46vw; }
+  .v-head-right { flex-wrap: wrap; gap: 4px; }
+  .v-tabs { order: 5; width: 100%; overflow-x: auto; }
+  .v-filterbar { flex-wrap: nowrap; overflow-x: auto; }
+  .v-filter { flex: none; }
+  .v-explore-bar { flex-wrap: wrap; overflow-x: auto; }
+  .v-share-gate { inset: 54px 0 0 0; padding: 12px; }
+}
 </style>

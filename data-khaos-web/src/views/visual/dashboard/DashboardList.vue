@@ -20,6 +20,9 @@
         <button :class="{ active: query.scope === 'FAVORITE' }" @click="switchScope('FAVORITE')">
           我的收藏<span v-if="favoriteIds.length" class="seg-count">{{ favoriteIds.length }}</span>
         </button>
+        <button :class="{ active: query.scope === 'RECYCLE' }" @click="switchScope('RECYCLE')">
+          <el-icon><Delete /></el-icon>回收站
+        </button>
       </div>
       <div class="dl-toolbar-right">
         <el-input
@@ -44,12 +47,13 @@
         <div class="dl-card-cover" :class="`tone-${toneOf(row)}`">
           <div class="dl-cover-top">
             <span class="dl-cover-ico"><el-icon :size="22"><DataAnalysis /></el-icon></span>
-            <button class="dl-star" :class="{ active: isFav(row.id) }" :title="isFav(row.id) ? '取消收藏' : '收藏'" @click.stop="toggleFavorite(row)">
+            <button v-if="!isRecycle" class="dl-star" :class="{ active: isFav(row.id) }" :title="isFav(row.id) ? '取消收藏' : '收藏'" @click.stop="toggleFavorite(row)">
               <el-icon><StarFilled v-if="isFav(row.id)" /><Star v-else /></el-icon>
             </button>
           </div>
           <div class="dl-cover-bottom">
-            <span v-if="row.status === 2" class="bi-badge green">v{{ row.version || 1 }} · 已上线</span>
+            <span v-if="isRecycle" class="bi-badge gray">已删除</span>
+            <span v-else-if="row.status === 2" class="bi-badge green">v{{ row.version || 1 }} · 已上线</span>
             <span v-else class="bi-badge amber">草稿</span>
           </div>
         </div>
@@ -72,6 +76,11 @@
               </div>
             </div>
             <div class="dl-card-actions" @click.stop>
+              <template v-if="isRecycle">
+                <button class="dl-mini-btn" @click="handleRestore(row)"><el-icon><RefreshLeft /></el-icon>恢复</button>
+                <button class="dl-mini-btn danger" @click="handlePurge(row)"><el-icon><Delete /></el-icon>彻底删除</button>
+              </template>
+              <template v-else>
               <button v-if="row.canEdit !== false" class="dl-mini-btn" @click="openEditor(row)"><el-icon><Edit /></el-icon>编辑</button>
               <el-dropdown trigger="click" @command="(cmd: string) => runAction(cmd, row)">
                 <button class="bi-icon-btn"><el-icon><MoreFilled /></el-icon></button>
@@ -89,6 +98,7 @@
                   </el-dropdown-menu>
                 </template>
               </el-dropdown>
+              </template>
             </div>
           </div>
         </div>
@@ -96,8 +106,8 @@
 
       <div v-if="!loading && !list.length" class="dl-empty bi-panel">
         <div class="dl-empty-icon"><el-icon :size="28"><DataAnalysis /></el-icon></div>
-        <h3>还没有看板</h3>
-        <p>从空白画布开始，添加指标卡、图表和明细表，搭建你的第一个业务看板。</p>
+        <h3>{{ isRecycle ? '回收站是空的' : '还没有看板' }}</h3>
+        <p>{{ isRecycle ? '删除的看板会先进入回收站，可在这里恢复或彻底删除。' : '从空白画布开始，添加指标卡、图表和明细表，搭建你的第一个业务看板。' }}</p>
         <button class="dl-btn primary" @click="openCreate"><el-icon><Plus /></el-icon>新建看板</button>
       </div>
     </section>
@@ -125,7 +135,8 @@
         </el-table-column>
         <el-table-column label="状态 / 版本" width="130">
           <template #default="{ row }">
-            <span v-if="row.status === 2" class="bi-badge green">v{{ row.version || 1 }} · 已上线</span>
+            <span v-if="isRecycle" class="bi-badge gray">回收站</span>
+            <span v-else-if="row.status === 2" class="bi-badge green">v{{ row.version || 1 }} · 已上线</span>
             <span v-else class="bi-badge amber">草稿</span>
           </template>
         </el-table-column>
@@ -149,6 +160,11 @@
         <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
             <div class="dl-row-ops">
+              <template v-if="isRecycle">
+                <button class="dl-mini-btn" @click.stop="handleRestore(row)">恢复</button>
+                <button class="dl-mini-btn danger" @click.stop="handlePurge(row)">彻底删除</button>
+              </template>
+              <template v-else>
               <button class="bi-icon-btn" :class="{ active: isFav(row.id) }" :title="isFav(row.id) ? '取消收藏' : '收藏'" @click.stop="toggleFavorite(row)">
                 <el-icon><StarFilled v-if="isFav(row.id)" /><Star v-else /></el-icon>
               </button>
@@ -169,6 +185,7 @@
                   </el-dropdown-menu>
                 </template>
               </el-dropdown>
+              </template>
             </div>
           </template>
         </el-table-column>
@@ -339,8 +356,8 @@ import {
   RefreshLeft, Search, Star, StarFilled, Tickets, Top, User, View, Share } from '@element-plus/icons-vue'
 import {
   addCollaborator, createDashboard, dashboardVersions, deleteDashboard, duplicateDashboard, favoriteDashboard, listCollaborators,
-  myFavoriteDashboards, pageDashboards, publishDashboard, removeCollaborator, rollbackDashboard, unfavoriteDashboard,
-  unpublishDashboard, updateDashboard, versionDetail,
+  myFavoriteDashboards, pageDashboards, pageRecycleDashboards, publishDashboard, purgeDashboard, removeCollaborator,
+  restoreDashboard, rollbackDashboard, unfavoriteDashboard, unpublishDashboard, updateDashboard, versionDetail,
 } from '@/api/visual'
 import ShareDialog from './ShareDialog.vue'
 import type { VisualDashboard, VisualDashboardVersion } from '@/types'
@@ -354,6 +371,7 @@ const total = ref(0)
 const favoriteIds = ref<string[]>([])
 const viewMode = ref<'card' | 'table'>('card')
 const query = reactive<Record<string, any>>({ current: 1, size: 12, keyword: '', scope: 'ALL' })
+const isRecycle = computed(() => query.scope === 'RECYCLE')
 
 function switchScope(scope: string) {
   query.scope = scope
@@ -363,7 +381,9 @@ function switchScope(scope: string) {
 async function load() {
   loading.value = true
   try {
-    const data = await pageDashboards({ ...query })
+    const data = isRecycle.value
+      ? await pageRecycleDashboards({ current: query.current, size: query.size, keyword: query.keyword })
+      : await pageDashboards({ ...query })
     list.value = data.records || []
     total.value = Number(data.total || 0)
   } finally {
@@ -418,6 +438,7 @@ function openView(row: VisualDashboard, draft = false) {
   window.open(href, '_blank')
 }
 function openCard(row: VisualDashboard) {
+  if (isRecycle.value) return
   if (row.status === 2 || row.canEdit === false) openView(row)
   else openEditor(row)
 }
@@ -524,11 +545,34 @@ async function handleUnpublish(row: VisualDashboard) {
 }
 async function handleDelete(row: VisualDashboard) {
   try {
-    await ElMessageBox.confirm(`确认删除看板「${row.name}」？将同时删除其组件、标签页与历史版本，且不可恢复。`, '删除看板', { type: 'warning' })
+    await ElMessageBox.confirm(`确认删除看板「${row.name}」？删除后会移入回收站，可在回收站中恢复或彻底删除。`, '删除看板', { type: 'warning' })
   } catch { return }
   await deleteDashboard(row.id!)
-  ElMessage.success('已删除')
+  ElMessage.success('已移入回收站')
   void load()
+}
+async function handleRestore(row: VisualDashboard) {
+  if (!row.id) return
+  try {
+    await restoreDashboard(row.id)
+    ElMessage.success(`已恢复看板「${row.name || ''}」`)
+    void load()
+  } catch (e: any) {
+    ElMessage.error(e?.message || '恢复失败')
+  }
+}
+async function handlePurge(row: VisualDashboard) {
+  if (!row.id) return
+  try {
+    await ElMessageBox.confirm(`确认彻底删除看板「${row.name}」？其组件、标签页与历史版本将被永久清除，且不可恢复。`, '彻底删除看板', { type: 'warning', confirmButtonText: '彻底删除' })
+  } catch { return }
+  try {
+    await purgeDashboard(row.id)
+    ElMessage.success('已彻底删除')
+    void load()
+  } catch (e: any) {
+    ElMessage.error(e?.message || '彻底删除失败')
+  }
 }
 
 /* ==================== 版本历史 / 快照 / diff ==================== */
@@ -861,4 +905,7 @@ onMounted(() => {
   .dl-head { flex-direction: column; align-items: flex-start; }
   .dl-toolbar-right { width: 100%; flex-wrap: wrap; }
 }
+
+.dl-mini-btn.danger { color: var(--bi-danger, #dc2626); border-color: rgba(220, 38, 38, .28); }
+.dl-mini-btn.danger:hover { background: rgba(220, 38, 38, .08); border-color: var(--bi-danger, #dc2626); }
 </style>

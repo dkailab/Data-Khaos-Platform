@@ -9,3 +9,4 @@
 044|migrate-bi-schema.sql|bi|BI 独立 schema 与项目关联列|-
 045|migrate-bi-project-id.sql|schema|看板/数据集项目关联列（双向同步需要）|-
 056|migrate-bi-p0-hardening.sql|schema|BI 看板受控分享表与版本号唯一约束|-
+057|migrate-bi-recycle-bin.sql|schema|BI 看板回收站软删除字段与索引|-

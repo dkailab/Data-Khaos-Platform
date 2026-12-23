@@ -154,10 +154,32 @@ public class VisualController {
         return R.ok(visualService.myFavorites(MetadataHolder.getUserId()));
     }
 
-    @Operation(summary = "删除仪表板（级联删除组件）")
+    @Operation(summary = "删除仪表板（移入回收站，可恢复）")
     @DeleteMapping("/dashboard/{id}")
     public R<Void> deleteDashboard(@PathVariable String id) {
         visualService.deleteDashboard(id);
+        return R.ok();
+    }
+
+    @Operation(summary = "回收站看板分页")
+    @GetMapping("/dashboard/recycle/page")
+    public R<PageResult<VisualDashboard>> recycleBin(@RequestParam(defaultValue = "1") long current,
+                                                     @RequestParam(defaultValue = "12") long size,
+                                                     @RequestParam(required = false) String keyword) {
+        return R.ok(visualService.recycleBin(current, size, keyword));
+    }
+
+    @Operation(summary = "从回收站恢复看板")
+    @PostMapping("/dashboard/{id}/restore")
+    public R<Void> restoreDashboard(@PathVariable String id) {
+        visualService.restoreDashboard(id);
+        return R.ok();
+    }
+
+    @Operation(summary = "彻底删除回收站中的看板")
+    @DeleteMapping("/dashboard/{id}/purge")
+    public R<Void> purgeDashboard(@PathVariable String id) {
+        visualService.purgeDashboard(id);
         return R.ok();
     }
 

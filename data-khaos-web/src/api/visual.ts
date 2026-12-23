@@ -42,6 +42,19 @@ export function myFavoriteDashboards() {
   return get<string[]>('/visual/dashboard/favorite/mine')
 }
 
+/** 回收站看板分页 */
+export function pageRecycleDashboards(params: Record<string, any>) {
+  return get<PageResult<VisualDashboard>>('/visual/dashboard/recycle/page', params)
+}
+/** 从回收站恢复看板 */
+export function restoreDashboard(id: string) {
+  return post<void>(`/visual/dashboard/${id}/restore`)
+}
+/** 彻底删除回收站中的看板 */
+export function purgeDashboard(id: string) {
+  return del<void>(`/visual/dashboard/${id}/purge`)
+}
+
 /** 看板页面（多标签页） */
 export interface DashboardPage {
   id: string

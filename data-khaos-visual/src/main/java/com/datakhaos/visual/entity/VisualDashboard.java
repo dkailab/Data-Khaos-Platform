@@ -60,6 +60,9 @@ public class VisualDashboard extends BaseEntity {
     /** 当前版本号 */
     private Integer version;
 
+    /** 是否删除到回收站 0:正常 1:已删除 */
+    private Integer deleted;
+
     /** 创建人 */
     private String createBy;
 
