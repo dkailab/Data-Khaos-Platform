@@ -8,3 +8,4 @@
 # 新增 BI 结构迁移时按同样格式追加，序号与主清单保持一致（同一条迁移两处登记）。
 044|migrate-bi-schema.sql|bi|BI 独立 schema 与项目关联列|-
 045|migrate-bi-project-id.sql|schema|看板/数据集项目关联列（双向同步需要）|-
+056|migrate-bi-p0-hardening.sql|schema|BI 看板受控分享表与版本号唯一约束|-

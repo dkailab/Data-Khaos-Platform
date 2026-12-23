@@ -41,4 +41,7 @@ public class DashboardViewDto implements Serializable {
 
     /** 最新发布版本是否高于当前展示版本（草稿预览/历史版本查看时提示用） */
     private Integer latestVersion;
+
+    /** 是否为分享链接只读访问 */
+    private Boolean shared;
 }

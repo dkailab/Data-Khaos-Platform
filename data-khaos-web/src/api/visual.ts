@@ -66,10 +66,87 @@ export interface DashboardViewData {
   publishedAt?: string
   publishNote?: string
   latestVersion?: number
+  shared?: boolean
 }
 
 export function viewDashboard(id: string, params?: { draft?: boolean; versionId?: string }) {
   return get<DashboardViewData>(`/visual/dashboard/${id}/view`, params)
+}
+
+/** 草稿批量保存（单事务）：看板元信息 + 分析板 + 组件 + 移除项 */
+export interface DraftSavePayload {
+  name?: string
+  description?: string
+  layout?: string
+  refreshInterval?: number
+  projectId?: string
+  boards: any[]
+  items: any[]
+  removedBoardIds?: string[]
+  removedItemIds?: string[]
+}
+export interface DraftSaveResult {
+  boards: VisualBoard[]
+  items: VisualDashboardItem[]
+  boardIdMap: Record<string, string>
+  itemIdMap: Record<string, string>
+}
+export function saveDraft(dashboardId: string, data: DraftSavePayload) {
+  return post<DraftSaveResult>(`/visual/dashboard/${dashboardId}/draft`, data)
+}
+
+/** 受控分享 */
+export interface DashboardShare {
+  id: string
+  dashboardId: string
+  token: string
+  hasPassword: boolean
+  expireAt?: string
+  revoked: boolean
+  createBy?: string
+  creatorName?: string
+  createTime?: string
+}
+export interface ShareMeta {
+  valid: boolean
+  reason?: string
+  dashboardName?: string
+  hasPassword: boolean
+  expireAt?: string
+  creatorName?: string
+  publishedVersion?: number
+}
+export function createShare(data: { dashboardId: string; expireDays?: number; password?: string }) {
+  return post<DashboardShare>('/visual/share', data)
+}
+export function listShares(dashboardId: string) {
+  return get<DashboardShare[]>(`/visual/dashboard/${dashboardId}/shares`)
+}
+export function revokeShare(shareId: string) {
+  return del<void>(`/visual/share/${shareId}`)
+}
+export function getShareMeta(token: string) {
+  return get<ShareMeta>(`/visual/share/${token}/meta`)
+}
+export function getShareView(token: string, password?: string) {
+  return get<DashboardViewData>(`/visual/share/${token}/view`, password ? { password } : undefined)
+}
+export function executeShareItem(token: string, itemId: string, password?: string, filters?: string, bizDate?: string) {
+  return post<QueryResult>(`/visual/share/${token}/item/${itemId}/execute`, undefined, { params: { password, filters, bizDate } })
+}
+export function drillShareItem(token: string, itemId: string, data: ItemDrillRequest, password?: string) {
+  return post<QueryResult>(`/visual/share/${token}/item/${itemId}/drill`, data, { params: { password } })
+}
+export async function exportShareOrderDrill(token: string, itemId: string, data: ItemDrillRequest, password?: string) {
+  const response = await request.post<string>(`/visual/share/${token}/item/${itemId}/drill/export`, data, {
+    responseType: 'text',
+    params: password ? { password } : undefined,
+  })
+  const contentType = response.headers['content-type']
+  if (typeof contentType === 'string' && contentType.startsWith('text/csv')) {
+    return response.data.replace(/^\uFEFF/, '')
+  }
+  throw new Error('导出失败，请重试')
 }
 export function listDashboardPages(dashboardId: string) {
   return get<DashboardPage[]>(`/visual/dashboard/${dashboardId}/pages`)
@@ -92,6 +169,11 @@ export function getDashboard(id: string) {
 /** 新增仪表板（返回新仪表板ID） */
 export function createDashboard(data: VisualDashboard) {
   return post<string>('/visual/dashboard', data)
+}
+
+/** 复制看板（另存为副本，返回新看板ID） */
+export function duplicateDashboard(id: string) {
+  return post<string>(`/visual/dashboard/${id}/duplicate`)
 }
 
 /** 修改仪表板（注意后端为 PUT 无路径ID） */

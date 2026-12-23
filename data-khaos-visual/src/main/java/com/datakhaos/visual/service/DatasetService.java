@@ -4,6 +4,8 @@ import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.datakhaos.common.exception.BusinessException;
+import com.datakhaos.common.model.ResultCode;
+import com.datakhaos.common.security.MetadataHolder;
 import com.datakhaos.datasource.api.connector.DatasourceApiClient;
 import com.datakhaos.mart.api.model.DimensionDto;
 import com.datakhaos.mart.api.model.MetricDto;
@@ -17,6 +19,7 @@ import com.datakhaos.visual.mapper.VisualDatasetMapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -29,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 数据集服务
@@ -42,28 +46,55 @@ public class DatasetService {
     private final DatasourceApiClient datasourceApiClient;
     private final MartApiClient martApiClient;
     private final ObjectMapper objectMapper;
+    private final VisualAccessService access;
 
     private static final String STATUS_DRAFT = "DRAFT";
     private static final String STATUS_PUBLISHED = "PUBLISHED";
 
     private static final int DEFAULT_CHART_LIMIT = 1000;
     private static final int MAX_CHART_LIMIT = 10000;
+    private static final int MAX_CACHE_ENTRIES = 500;
+
+    /** 图表聚合查询结果缓存 TTL（秒），<=0 关闭；缓存键包含用户ID以保留行/列权限差异 */
+    @Value("${data-khaos.bi.chart-cache-ttl-seconds:30}")
+    private long chartCacheTtlSeconds;
+
+    private final Map<String, CacheEntry> chartCache = new ConcurrentHashMap<>();
+
+    private record CacheEntry(DatasetDto.DatasetChartQueryResult result, long expireAt) {
+    }
 
     /**
      * 分页查询数据集列表
      */
     public Page<VisualDataset> page(Page<VisualDataset> page, String keyword, String datasetType, String status, String orgId) {
+        String userId = access.currentUserId();
+        boolean admin = access.isAdmin(userId);
         LambdaQueryWrapper<VisualDataset> wrapper = new LambdaQueryWrapper<VisualDataset>()
                 .like(StringUtils.hasText(keyword), VisualDataset::getName, keyword)
                 .eq(StringUtils.hasText(datasetType), VisualDataset::getDatasetType, datasetType)
                 .eq(StringUtils.hasText(status), VisualDataset::getStatus, status)
                 .eq(StringUtils.hasText(orgId), VisualDataset::getOrgId, orgId)
                 .orderByDesc(VisualDataset::getUpdateTime);
+        if (!admin) {
+            // 非管理员只能看到已发布数据集自己的数据集
+            wrapper.and(w -> w.eq(VisualDataset::getStatus, STATUS_PUBLISHED)
+                    .or().eq(VisualDataset::getOwnerId, userId));
+        }
         return datasetMapper.selectPage(page, wrapper);
     }
 
     public VisualDataset getById(String id) {
-        return datasetMapper.selectById(id);
+        String userId = access.currentUserId();
+        VisualDataset entity = datasetMapper.selectById(id);
+        if (entity == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "数据集不存在: " + id);
+        }
+        boolean published = STATUS_PUBLISHED.equals(entity.getStatus());
+        if (!published && !access.canManageDataset(entity, userId)) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "没有查看该数据集的权限");
+        }
+        return entity;
     }
 
     /**
@@ -71,9 +102,13 @@ public class DatasetService {
      */
     @Transactional
     public String create(DatasetDto dto) {
+        String userId = access.currentUserId();
         VisualDataset entity = new VisualDataset();
         copyToEntity(dto, entity);
         entity.setId(UUID.randomUUID().toString().replace("-", ""));
+        entity.setOwnerId(userId);
+        entity.setCreateBy(userId);
+        entity.setUpdateBy(userId);
         entity.setStatus(STATUS_DRAFT);
         entity.setVersion(1);
         entity.setDeleted(0);
@@ -88,15 +123,24 @@ public class DatasetService {
      */
     @Transactional
     public void update(String id, DatasetDto dto) {
+        String userId = access.currentUserId();
         VisualDataset entity = datasetMapper.selectById(id);
-        if (entity == null) throw new RuntimeException("数据集不存在: " + id);
+        if (entity == null) throw new BusinessException(ResultCode.NOT_FOUND, "数据集不存在: " + id);
+        access.requireDatasetManage(entity, userId);
         copyToEntity(dto, entity);
+        entity.setUpdateBy(userId);
         entity.setUpdateTime(LocalDateTime.now());
         datasetMapper.updateById(entity);
+        clearChartCache();
     }
 
     public void delete(String id) {
+        String userId = access.currentUserId();
+        VisualDataset entity = datasetMapper.selectById(id);
+        if (entity == null) throw new BusinessException(ResultCode.NOT_FOUND, "数据集不存在: " + id);
+        access.requireDatasetManage(entity, userId);
         datasetMapper.deleteById(id);
+        clearChartCache();
     }
 
     /**
@@ -104,12 +148,16 @@ public class DatasetService {
      */
     @Transactional
     public Integer publish(String id, String remark) {
+        String userId = access.currentUserId();
         VisualDataset entity = datasetMapper.selectById(id);
-        if (entity == null) throw new RuntimeException("数据集不存在: " + id);
+        if (entity == null) throw new BusinessException(ResultCode.NOT_FOUND, "数据集不存在: " + id);
+        access.requireDatasetManage(entity, userId);
         entity.setStatus(STATUS_PUBLISHED);
         entity.setVersion(entity.getVersion() == null ? 1 : entity.getVersion() + 1);
+        entity.setUpdateBy(userId);
         entity.setUpdateTime(LocalDateTime.now());
         datasetMapper.updateById(entity);
+        clearChartCache();
         return entity.getVersion();
     }
 
@@ -118,11 +166,15 @@ public class DatasetService {
      */
     @Transactional
     public void unpublish(String id) {
+        String userId = access.currentUserId();
         VisualDataset entity = datasetMapper.selectById(id);
-        if (entity == null) throw new RuntimeException("数据集不存在: " + id);
+        if (entity == null) throw new BusinessException(ResultCode.NOT_FOUND, "数据集不存在: " + id);
+        access.requireDatasetManage(entity, userId);
         entity.setStatus("OFFLINE");
+        entity.setUpdateBy(userId);
         entity.setUpdateTime(LocalDateTime.now());
         datasetMapper.updateById(entity);
+        clearChartCache();
     }
 
     /**
@@ -130,6 +182,7 @@ public class DatasetService {
      * 查询失败时抛出业务异常，由前端提示具体原因（PaaS 不可用、无权限、SQL 不合法等）。
      */
     public DatasetDto.DatasetPreviewResult preview(String datasourceId, String querySql) {
+        access.currentUserId();
         DatasetDto.DatasetPreviewResult result = new DatasetDto.DatasetPreviewResult();
 
         AdhocQueryRequest request = new AdhocQueryRequest();
@@ -243,6 +296,8 @@ public class DatasetService {
      * 已发布数据集列表（图表绘制页左侧资产池），附带数据源类型供联查兼容性判断。
      */
     public List<DatasetDto> listPublished() {
+        String userId = access.currentUserId();
+        boolean admin = access.isAdmin(userId);
         List<VisualDataset> list = datasetMapper.selectList(new LambdaQueryWrapper<VisualDataset>()
                 .eq(VisualDataset::getStatus, STATUS_PUBLISHED)
                 .orderByDesc(VisualDataset::getUpdateTime));
@@ -250,6 +305,10 @@ public class DatasetService {
         List<DatasetDto> result = new ArrayList<>();
         for (VisualDataset e : list) {
             DatasetDto dto = toDto(e);
+            // 非所有者不返回底层 SQL，避免通过资产池直接获取数据集实现
+            if (!admin && !userId.equals(e.getOwnerId())) {
+                dto.setQuerySql(null);
+            }
             if (StrUtil.isNotBlank(e.getDatasourceId())) {
                 dto.setDatasourceType(typeCache.computeIfAbsent(e.getDatasourceId(),
                         k -> datasourceApiClient.datasourceType(k)));
@@ -264,11 +323,16 @@ public class DatasetService {
      * SELECT d1, d2, AGG(m) AS m FROM (数据集SQL) t WHERE ... GROUP BY ... ORDER BY ... LIMIT n
      */
     public DatasetDto.DatasetChartQueryResult queryChart(DatasetChartQueryRequest req) {
+        String userId = access.currentUserId();
         if (req == null || StrUtil.isBlank(req.getDatasetId())) {
             throw new BusinessException("数据集ID不能为空");
         }
         VisualDataset ds = datasetMapper.selectById(req.getDatasetId());
         if (ds == null) throw new BusinessException("数据集不存在: " + req.getDatasetId());
+        boolean published = STATUS_PUBLISHED.equals(ds.getStatus());
+        if (!published && !access.canManageDataset(ds, userId)) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "数据集尚未发布，无权查询");
+        }
         if (StrUtil.isBlank(ds.getQuerySql())) throw new BusinessException("数据集未定义查询SQL");
         if (StrUtil.isBlank(ds.getDatasourceId())) throw new BusinessException("数据集未关联数据源");
 
@@ -333,6 +397,19 @@ public class DatasetService {
         int limit = req.getLimit() == null || req.getLimit() <= 0 ? DEFAULT_CHART_LIMIT
                 : Math.min(req.getLimit(), MAX_CHART_LIMIT);
 
+        String cacheKey = null;
+        if (chartCacheTtlSeconds > 0) {
+            try {
+                cacheKey = userId + "|" + objectMapper.writeValueAsString(req);
+                CacheEntry hit = chartCache.get(cacheKey);
+                if (hit != null && hit.expireAt() > System.currentTimeMillis()) {
+                    return hit.result();
+                }
+            } catch (Exception ignored) {
+                cacheKey = null;
+            }
+        }
+
         String sql = "SELECT " + String.join(", ", selects)
                 + " FROM (" + stripSemicolon(ds.getQuerySql()) + ") t"
                 + (where.isEmpty() ? "" : " WHERE " + String.join(" AND ", where))
@@ -352,7 +429,20 @@ public class DatasetService {
             result.setTruncated(resp.isTruncated());
             result.setOriginalRowCount(resp.getOriginalRowCount());
         }
+        if (cacheKey != null) {
+            if (chartCache.size() >= MAX_CACHE_ENTRIES) {
+                long now = System.currentTimeMillis();
+                chartCache.entrySet().removeIf(e -> e.getValue().expireAt() <= now);
+                if (chartCache.size() >= MAX_CACHE_ENTRIES) chartCache.clear();
+            }
+            chartCache.put(cacheKey, new CacheEntry(result, System.currentTimeMillis() + chartCacheTtlSeconds * 1000L));
+        }
         return result;
+    }
+
+    /** 数据集结构/发布状态变化后清空聚合查询缓存 */
+    private void clearChartCache() {
+        chartCache.clear();
     }
 
     /** 字段白名单校验 */

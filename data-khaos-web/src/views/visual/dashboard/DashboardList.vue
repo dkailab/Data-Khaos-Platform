@@ -72,18 +72,20 @@
               </div>
             </div>
             <div class="dl-card-actions" @click.stop>
-              <button class="dl-mini-btn" @click="openEditor(row)"><el-icon><Edit /></el-icon>编辑</button>
+              <button v-if="row.canEdit !== false" class="dl-mini-btn" @click="openEditor(row)"><el-icon><Edit /></el-icon>编辑</button>
               <el-dropdown trigger="click" @command="(cmd: string) => runAction(cmd, row)">
                 <button class="bi-icon-btn"><el-icon><MoreFilled /></el-icon></button>
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item command="view"><el-icon><View /></el-icon>查看</el-dropdown-item>
-                    <el-dropdown-item command="preview"><el-icon><View /></el-icon>预览草稿</el-dropdown-item>
+                    <el-dropdown-item v-if="row.canEdit !== false" command="preview"><el-icon><View /></el-icon>预览草稿</el-dropdown-item>
+                    <el-dropdown-item command="duplicate"><el-icon><CopyDocument /></el-icon>复制看板</el-dropdown-item>
                     <el-dropdown-item command="history"><el-icon><Clock /></el-icon>版本历史</el-dropdown-item>
-                    <el-dropdown-item command="perm"><el-icon><User /></el-icon>权限协作</el-dropdown-item>
-                    <el-dropdown-item v-if="row.status !== 2" command="publish" divided><el-icon><Top /></el-icon>发布上线</el-dropdown-item>
-                    <el-dropdown-item v-else command="unpublish"><el-icon><Bottom /></el-icon>下线</el-dropdown-item>
-                    <el-dropdown-item command="delete" divided><el-icon><Delete /></el-icon>删除看板</el-dropdown-item>
+                    <el-dropdown-item v-if="row.canManage !== false" command="perm"><el-icon><User /></el-icon>权限协作</el-dropdown-item>
+                    <el-dropdown-item v-if="row.canManage !== false && row.status === 2" command="share"><el-icon><Share /></el-icon>分享看板</el-dropdown-item>
+                    <el-dropdown-item v-if="row.canManage !== false && row.status !== 2" command="publish" divided><el-icon><Top /></el-icon>发布上线</el-dropdown-item>
+                    <el-dropdown-item v-else-if="row.canManage !== false" command="unpublish"><el-icon><Bottom /></el-icon>下线</el-dropdown-item>
+                    <el-dropdown-item v-if="row.canManage !== false" command="delete" divided><el-icon><Delete /></el-icon>删除看板</el-dropdown-item>
                   </el-dropdown-menu>
                 </template>
               </el-dropdown>
@@ -150,18 +152,20 @@
               <button class="bi-icon-btn" :class="{ active: isFav(row.id) }" :title="isFav(row.id) ? '取消收藏' : '收藏'" @click.stop="toggleFavorite(row)">
                 <el-icon><StarFilled v-if="isFav(row.id)" /><Star v-else /></el-icon>
               </button>
-              <button class="bi-icon-btn" title="编辑" @click.stop="openEditor(row)"><el-icon><Edit /></el-icon></button>
+              <button v-if="row.canEdit !== false" class="bi-icon-btn" title="编辑" @click.stop="openEditor(row)"><el-icon><Edit /></el-icon></button>
               <el-dropdown trigger="click" @command="(cmd: string) => runAction(cmd, row)">
                 <button class="bi-icon-btn"><el-icon><MoreFilled /></el-icon></button>
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item command="view">查看</el-dropdown-item>
-                    <el-dropdown-item command="preview">预览草稿</el-dropdown-item>
+                    <el-dropdown-item v-if="row.canEdit !== false" command="preview">预览草稿</el-dropdown-item>
+                    <el-dropdown-item command="duplicate">复制看板</el-dropdown-item>
                     <el-dropdown-item command="history">版本历史</el-dropdown-item>
-                    <el-dropdown-item command="perm">权限协作</el-dropdown-item>
-                    <el-dropdown-item v-if="row.status !== 2" command="publish" divided>发布上线</el-dropdown-item>
-                    <el-dropdown-item v-else command="unpublish">下线</el-dropdown-item>
-                    <el-dropdown-item command="delete" divided>删除看板</el-dropdown-item>
+                    <el-dropdown-item v-if="row.canManage !== false" command="perm">权限协作</el-dropdown-item>
+                    <el-dropdown-item v-if="row.canManage !== false && row.status === 2" command="share">分享看板</el-dropdown-item>
+                    <el-dropdown-item v-if="row.canManage !== false && row.status !== 2" command="publish" divided>发布上线</el-dropdown-item>
+                    <el-dropdown-item v-else-if="row.canManage !== false" command="unpublish">下线</el-dropdown-item>
+                    <el-dropdown-item v-if="row.canManage !== false" command="delete" divided>删除看板</el-dropdown-item>
                   </el-dropdown-menu>
                 </template>
               </el-dropdown>
@@ -214,7 +218,7 @@
               <div class="vh-ops" @click.stop>
                 <button class="dl-mini-btn" @click="viewSnapshot(v)"><el-icon><View /></el-icon>查看快照</button>
                 <button class="dl-mini-btn" @click="selectVersion(v)"><el-icon><DataAnalysis /></el-icon>查看变更</button>
-                <button class="dl-mini-btn primary" @click="rollback(historyFor, v)"><el-icon><RefreshLeft /></el-icon>回滚为草稿</button>
+                <button v-if="historyFor?.canManage !== false" class="dl-mini-btn primary" @click="rollback(historyFor, v)"><el-icon><RefreshLeft /></el-icon>回滚为草稿</button>
               </div>
             </div>
           </div>
@@ -285,6 +289,8 @@
       </template>
     </el-dialog>
 
+    <ShareDialog v-model="shareDialog" :dashboard-id="shareTarget?.id || ''" :dashboard-name="shareTarget?.name" />
+
     <!-- ==================== 权限协作 ==================== -->
     <el-dialog v-model="collabDialog" title="权限协作" width="580px" append-to-body>
       <div v-if="collabTarget" class="dl-collab">
@@ -329,14 +335,14 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import {
-  Bottom, CircleCheck, Clock, Coin, DataAnalysis, Delete, Edit, Grid, InfoFilled, MoreFilled, Plus, Refresh,
-  RefreshLeft, Search, Star, StarFilled, Tickets, Top, User, View,
-} from '@element-plus/icons-vue'
+  Bottom, CircleCheck, Clock, Coin, CopyDocument, DataAnalysis, Delete, Edit, Grid, InfoFilled, MoreFilled, Plus, Refresh,
+  RefreshLeft, Search, Star, StarFilled, Tickets, Top, User, View, Share } from '@element-plus/icons-vue'
 import {
-  addCollaborator, createDashboard, dashboardVersions, deleteDashboard, favoriteDashboard, listCollaborators,
+  addCollaborator, createDashboard, dashboardVersions, deleteDashboard, duplicateDashboard, favoriteDashboard, listCollaborators,
   myFavoriteDashboards, pageDashboards, publishDashboard, removeCollaborator, rollbackDashboard, unfavoriteDashboard,
   unpublishDashboard, updateDashboard, versionDetail,
 } from '@/api/visual'
+import ShareDialog from './ShareDialog.vue'
 import type { VisualDashboard, VisualDashboardVersion } from '@/types'
 
 const router = useRouter()
@@ -401,6 +407,10 @@ function formatTime(value?: string): string {
 
 /* ==================== 导航 ==================== */
 function openEditor(row: VisualDashboard) {
+  if (row.canEdit === false) {
+    ElMessage.warning('你没有编辑该看板的权限')
+    return
+  }
   void router.push({ name: 'VisualDashboardEdit', params: { id: row.id } })
 }
 function openView(row: VisualDashboard, draft = false) {
@@ -408,13 +418,15 @@ function openView(row: VisualDashboard, draft = false) {
   window.open(href, '_blank')
 }
 function openCard(row: VisualDashboard) {
-  if (row.status === 2) openView(row)
+  if (row.status === 2 || row.canEdit === false) openView(row)
   else openEditor(row)
 }
 function runAction(cmd: string, row: VisualDashboard) {
   if (cmd === 'edit') openEditor(row)
   else if (cmd === 'view') openView(row)
   else if (cmd === 'preview') openView(row, true)
+  else if (cmd === 'duplicate') void handleDuplicate(row)
+  else if (cmd === 'share') openShare(row)
   else if (cmd === 'perm') void openCollab(row)
   else if (cmd === 'history') void openHistory(row)
   else if (cmd === 'publish') void handlePublish(row)
@@ -471,6 +483,18 @@ async function submit() {
     ElMessage.error(e?.message || '操作失败')
   } finally {
     submitting.value = false
+  }
+}
+
+async function handleDuplicate(row: VisualDashboard) {
+  if (!row.id) return
+  try {
+    const id = await duplicateDashboard(row.id)
+    ElMessage.success(`已创建「${row.name || '看板'}」副本`)
+    void load()
+    if (id) void router.push({ name: 'VisualDashboardEdit', params: { id } })
+  } catch (e: any) {
+    ElMessage.error(e?.message || '复制失败')
   }
 }
 
@@ -636,7 +660,13 @@ async function rollback(row: VisualDashboard, v: VisualDashboardVersion) {
   void load()
 }
 
-/* ==================== 权限协作 ==================== */
+/* ==================== 分享 / 权限协作 ==================== */
+const shareDialog = ref(false)
+const shareTarget = ref<VisualDashboard | null>(null)
+function openShare(row: VisualDashboard) {
+  shareTarget.value = row
+  shareDialog.value = true
+}
 const collabDialog = ref(false)
 const collabTarget = ref<VisualDashboard | null>(null)
 const collabUsername = ref('')

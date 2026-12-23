@@ -3,7 +3,7 @@
     <!-- ==================== 顶部栏 ==================== -->
     <header class="v-head">
       <div class="v-head-left">
-        <button class="bi-icon-btn" title="返回" @click="goBack"><el-icon><ArrowLeft /></el-icon></button>
+        <button v-if="!isShare" class="bi-icon-btn" title="返回" @click="goBack"><el-icon><ArrowLeft /></el-icon></button>
         <div class="v-logo"><el-icon :size="16"><DataAnalysis /></el-icon></div>
         <div class="v-title-wrap">
           <div class="v-title-row">
@@ -15,6 +15,7 @@
               草稿预览{{ publishedVersion ? ` · 线上 v${publishedVersion}` : ' · 未上线' }}
             </span>
             <span v-else-if="viewMode === 'VERSION'" class="bi-badge blue">历史快照 · v{{ publishedVersion }}</span>
+            <span v-if="isShare" class="bi-badge blue"><el-icon><Share /></el-icon>只读分享</span>
           </div>
           <div class="v-sub">
             <span v-if="publishedAt || dashboard.updateTime">{{ formatTime(publishedAt || dashboard.updateTime) }}</span>
@@ -60,17 +61,17 @@
           <button class="bi-icon-btn" @click="toggleFullscreen"><el-icon><FullScreen /></el-icon></button>
         </el-tooltip>
         <span class="v-divider" />
-        <button v-if="viewMode !== 'UNPUBLISHED'" class="v-btn" :class="{ active: exploring }" @click="toggleExplore">
+        <button v-if="!isShare && viewMode !== 'UNPUBLISHED'" class="v-btn" :class="{ active: exploring }" @click="toggleExplore">
           <el-icon><MagicStick /></el-icon>{{ exploring ? t('dbView.exitExplore') : t('dbView.explore') }}
         </button>
-        <button v-if="viewMode === 'PUBLISHED' || viewMode === 'LEGACY'" class="v-btn" @click="shareLink">
+        <button v-if="!isShare && dashboard.canManage !== false && (viewMode === 'PUBLISHED' || viewMode === 'LEGACY')" class="v-btn" @click="openShare">
           <el-icon><Share /></el-icon>{{ t('dbView.share') }}
         </button>
-        <button v-if="viewMode !== 'VERSION' && viewMode !== 'UNPUBLISHED'" class="v-btn primary" @click="goEdit">
+        <button v-if="!isShare && dashboard.canEdit !== false && viewMode !== 'VERSION' && viewMode !== 'UNPUBLISHED'" class="v-btn primary" @click="goEdit">
           <el-icon><Edit /></el-icon>{{ t('dbView.edit') }}
         </button>
-        <button v-if="viewMode === 'VERSION'" class="v-btn primary" @click="backToLatest">返回最新版本</button>
-        <button v-if="viewMode === 'UNPUBLISHED'" class="v-btn primary" @click="goEdit">进入编辑</button>
+        <button v-if="!isShare && viewMode === 'VERSION'" class="v-btn primary" @click="backToLatest">返回最新版本</button>
+        <button v-if="!isShare && viewMode === 'UNPUBLISHED' && dashboard.canEdit === true" class="v-btn primary" @click="goEdit">进入编辑</button>
       </div>
     </header>
 
@@ -79,8 +80,34 @@
       <span class="v-filterbar-title"><el-icon><Filter /></el-icon>筛选</span>
       <div v-for="gf in globalFilters" :key="gf.id" class="v-filter">
         <span class="v-filter-label">{{ gf.label || fieldLabel(gf.fieldCode) }}</span>
+        <el-date-picker
+          v-if="gf.type === 'DATE'"
+          v-model="globalFilterValues[gf.id]"
+          size="small"
+          type="date"
+          value-format="YYYY-MM-DD"
+          :placeholder="gf.placeholder || '选择日期'"
+          :clearable="true"
+          style="width: 150px"
+          @update:model-value="applyFilters()"
+          @change="applyFilters()"
+        />
+        <el-date-picker
+          v-else-if="gf.type === 'DATE_RANGE'"
+          v-model="globalFilterValues[gf.id]"
+          size="small"
+          type="daterange"
+          value-format="YYYY-MM-DD"
+          range-separator="至"
+          start-placeholder="开始日期"
+          end-placeholder="结束日期"
+          :clearable="true"
+          style="width: 240px"
+          @update:model-value="applyFilters()"
+          @change="applyFilters()"
+        />
         <el-select
-          v-if="gf.type !== 'INPUT'"
+          v-else-if="gf.type !== 'INPUT'"
           v-model="globalFilterValues[gf.id]"
           size="small"
           clearable
@@ -165,6 +192,9 @@
               <el-tooltip v-if="results[item.id || '']?.rows?.length" content="导出 CSV" placement="top">
                 <button class="bi-icon-btn sm" @click.stop="exportItemCsv(item)"><el-icon><Download /></el-icon></button>
               </el-tooltip>
+              <el-tooltip v-if="item.id && results[item.id] && canExportImage(item)" content="导出图片" placement="top">
+                <button class="bi-icon-btn sm" @click.stop="exportItemImage(item)"><el-icon><Picture /></el-icon></button>
+              </el-tooltip>
               <el-select
                 v-if="exploring"
                 :model-value="exploreTypes[item.id || ''] || item.chartType"
@@ -187,6 +217,7 @@
             </div>
             <ChartRenderer
               v-else-if="item.id && (results[item.id] || loadingItems[item.id] || itemErrors[item.id])"
+              :ref="(el: any) => setChartRef(item.id, el)"
               :item="renderItem(item)"
               :result="results[item.id] || null"
               :loading="!!loadingItems[item.id] && !results[item.id]"
@@ -225,7 +256,7 @@
     <el-dialog v-model="drillDialog" :title="drillTitle" width="820px" top="8vh" destroy-on-close>
       <div v-loading="drillLoading" class="v-drill-body">
         <el-table v-if="drillResult?.rows?.length" :data="drillResult.rows" border size="small" max-height="420">
-          <el-table-column v-for="c in drillColumns" :key="c" :prop="c" :label="c" min-width="120" show-overflow-tooltip />
+          <el-table-column v-for="c in drillColumns" :key="c" :prop="c" :label="datasetFieldLabels[c] || c" min-width="120" show-overflow-tooltip />
         </el-table>
         <el-empty v-else-if="!drillLoading" :description="t('dbView.noDetail')" :image-size="60" />
       </div>
@@ -234,6 +265,31 @@
         <el-button type="primary" @click="drillDialog = false">{{ t('dbView.close') }}</el-button>
       </template>
     </el-dialog>
+
+    <!-- ==================== 分享访问校验 ==================== -->
+    <div v-if="isShare && shareGate.visible" class="v-share-gate">
+      <div class="v-share-card">
+        <div class="v-share-ico"><el-icon :size="28"><Share /></el-icon></div>
+        <h2>{{ shareGate.title }}</h2>
+        <p>{{ shareGate.message }}</p>
+        <template v-if="shareGate.needPassword">
+          <div class="v-share-input-row">
+            <el-input
+              v-model="sharePasswordInput"
+              type="password"
+              show-password
+              placeholder="请输入提取码"
+              maxlength="32"
+              @keyup.enter="submitSharePassword"
+            />
+            <button class="v-btn primary" @click="submitSharePassword">查看看板</button>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- 分享管理（仅所有者/管理员） -->
+    <ShareDialog v-if="!isShare" v-model="shareDialog" :dashboard-id="dashboardId" :dashboard-name="dashboard.name" />
   </div>
 </template>
 
@@ -244,21 +300,31 @@ import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   Aim, ArrowLeft, DataAnalysis, DataLine, Download, Edit, Filter, FullScreen, Grid, Histogram, Location, MagicStick,
-  Moon, Odometer, Operation, PieChart, Plus, Refresh, RefreshLeft, Share, Sunny, Tickets, TrendCharts,
+  Moon, Odometer, Operation, Picture, PieChart, Plus, Refresh, RefreshLeft, Share, Sunny, Tickets, TrendCharts,
 } from '@element-plus/icons-vue'
 import ChartRenderer from '@/components/chart/ChartRenderer.vue'
 import { CHART_TYPE_LIST, buildDatasetQuery, chartTypeLabel, isDatasetConfig, parseDataConfig } from '@/components/chart/chartConfig'
 import { listPublishedDatasets, queryDatasetChart } from '@/api/dataset'
 import {
-  drillItem, executeItem, exportOrderDrill, isOrderDashboardItem, itemDrillRequest, ORDER_DASHBOARD_DATE,
+  drillItem, drillShareItem, executeItem, executeShareItem, exportOrderDrill, exportShareOrderDrill,
+  getShareMeta, getShareView, isOrderDashboardItem, itemDrillRequest, ORDER_DASHBOARD_DATE,
   ORDER_DASHBOARD_ID, viewDashboard, type DashboardPage, type DashboardViewData, type ItemDrillRequest,
 } from '@/api/visual'
+import ShareDialog from './ShareDialog.vue'
 import type { ChartType, DashboardBoard, QueryResult, VisualDashboard, VisualDashboardItem, VisualDataset } from '@/types'
 
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
-const dashboardId = computed(() => route.params.id as string)
+const isShare = computed(() => route.name === 'VisualDashboardShare')
+const shareToken = computed(() => (route.params.token as string) || '')
+const dashboardId = computed(() => (isShare.value ? dashboard.value.id || '' : (route.params.id as string)))
+
+/* 分享访问状态 */
+const shareDialog = ref(false)
+const sharePassword = ref('')
+const sharePasswordInput = ref('')
+const shareGate = reactive({ visible: false, title: '', message: '', needPassword: false })
 
 const bizDate = computed({
   get() {
@@ -304,14 +370,14 @@ interface GlobalFilter {
   label?: string
   fieldCode: string
   datasetId?: string
-  type?: 'SELECT' | 'INPUT'
+  type?: 'SELECT' | 'INPUT' | 'DATE' | 'DATE_RANGE'
   placeholder?: string
-  defaultValue?: string
+  defaultValue?: string | string[]
   options?: string[]
   scope?: string
 }
 const globalFilters = computed<GlobalFilter[]>(() => Array.isArray(layoutConfig.value.globalFilters) ? layoutConfig.value.globalFilters : [])
-const globalFilterValues = reactive<Record<string, string>>({})
+const globalFilterValues = reactive<Record<string, any>>({})
 
 /* 探索态（仅当前会话内存，不落库） */
 const exploring = ref(false)
@@ -458,6 +524,13 @@ function itemHasField(item: VisualDashboardItem, code: string): boolean {
 }
 
 /* ==================== 全局筛选 / 探索筛选 / 联动 ==================== */
+function addDays(dateStr: string, days: number): string {
+  const d = new Date(`${dateStr}T00:00:00`)
+  if (isNaN(d.getTime())) return dateStr
+  d.setDate(d.getDate() + days)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
 function filterOptions(gf: GlobalFilter): string[] {
   const set = new Set<string>(gf.options || [])
   for (const item of items.value) {
@@ -490,8 +563,23 @@ function extraFiltersFor(item: VisualDashboardItem) {
   if (!isDatasetConfig(dc)) return out
   for (const gf of globalFilters.value) {
     if (gf.scope && gf.scope !== 'ALL' && gf.scope !== item.boardId) continue
+    if (!itemHasField(item, gf.fieldCode)) continue
     const val = globalFilterValues[gf.id]
-    if (val == null || val === '' || !itemHasField(item, gf.fieldCode)) continue
+    if (gf.type === 'DATE') {
+      if (typeof val === 'string' && val) {
+        out.push({ fieldCode: gf.fieldCode, operator: 'GTE', values: [val] })
+        out.push({ fieldCode: gf.fieldCode, operator: 'LT', values: [addDays(val, 1)] })
+      }
+      continue
+    }
+    if (gf.type === 'DATE_RANGE') {
+      if (Array.isArray(val) && val.length === 2 && val[0] && val[1]) {
+        out.push({ fieldCode: gf.fieldCode, operator: 'GTE', values: [String(val[0])] })
+        out.push({ fieldCode: gf.fieldCode, operator: 'LT', values: [addDays(String(val[1]), 1)] })
+      }
+      continue
+    }
+    if (val == null || val === '' || Array.isArray(val)) continue
     out.push({ fieldCode: gf.fieldCode, operator: gf.type === 'INPUT' ? 'LIKE' : 'EQ', values: [String(val)] })
   }
   for (const ef of exploreFilters.value) {
@@ -504,9 +592,18 @@ function extraFiltersFor(item: VisualDashboardItem) {
   return out
 }
 
+function defaultFilterValue(gf: GlobalFilter) {
+  if (gf.type === 'DATE_RANGE') {
+    const d = gf.defaultValue
+    if (Array.isArray(d)) return d.length === 2 ? [String(d[0]), String(d[1])] : []
+    if (typeof d === 'string' && d.includes(',')) return d.split(',').map((x) => x.trim()).filter(Boolean).slice(0, 2)
+    return []
+  }
+  return typeof gf.defaultValue === 'string' ? gf.defaultValue : ''
+}
 function initGlobalFilterDefaults() {
   for (const gf of globalFilters.value) {
-    if (!(gf.id in globalFilterValues)) globalFilterValues[gf.id] = gf.defaultValue || ''
+    if (!(gf.id in globalFilterValues)) globalFilterValues[gf.id] = defaultFilterValue(gf)
   }
 }
 function applyFilters() {
@@ -515,7 +612,7 @@ function applyFilters() {
   }
 }
 function resetGlobalFilters() {
-  for (const gf of globalFilters.value) globalFilterValues[gf.id] = gf.defaultValue || ''
+  for (const gf of globalFilters.value) globalFilterValues[gf.id] = defaultFilterValue(gf)
   applyFilters()
 }
 
@@ -577,6 +674,8 @@ async function refreshItem(item: VisualDashboardItem) {
     if (isDatasetConfig(dc)) {
       const res = await queryDatasetChart(buildDatasetQuery(dc, extraFiltersFor(item)))
       result = { columns: res.result.columns, rows: res.result.rows, rowCount: res.result.rows.length }
+    } else if (isShare.value) {
+      result = await executeShareItem(shareToken.value, id, sharePassword.value || undefined, undefined, orderItem ? bizDate.value : undefined)
     } else {
       result = await executeItem(id, undefined, orderItem ? bizDate.value : undefined)
     }
@@ -596,9 +695,27 @@ function isMissingError(message: string): boolean {
 }
 
 /* ==================== 联动 / 下钻 ==================== */
+function itemConfigOf(item: VisualDashboardItem): Record<string, any> {
+  if (!item?.config) return {}
+  try {
+    const v = JSON.parse(item.config)
+    return v && typeof v === 'object' ? v : {}
+  } catch { return {} }
+}
+function itemClickMode(item: VisualDashboardItem): string {
+  const cfg = itemConfigOf(item)
+  if (cfg.clickMode) return cfg.clickMode
+  return isDatasetConfig(parseDataConfig(item)) ? 'LINKAGE' : 'DRILL'
+}
 function onChartClick(item: VisualDashboardItem, payload: { column: string; value: string }) {
+  const mode = itemClickMode(item)
+  if (mode === 'NONE') return
   const dc = parseDataConfig(item)
   if (isDatasetConfig(dc)) {
+    if (mode === 'DRILL') {
+      void openDatasetDrill(item, payload)
+      return
+    }
     const cur = linkageFilter.value
     if (cur && cur.sourceItemId === item.id && cur.field === payload.column && cur.value === payload.value) {
       linkageFilter.value = null
@@ -610,7 +727,55 @@ function onChartClick(item: VisualDashboardItem, payload: { column: string; valu
     }
     return
   }
-  void openDrill(item, payload)
+  if (mode === 'DRILL') void openDrill(item, payload)
+}
+
+/** 数据集组件下钻：按点击维度值查询数据集明细行（最多 200 行） */
+async function openDatasetDrill(item: VisualDashboardItem, payload: { column: string; value: string }) {
+  if (!item.id) return
+  const dc = parseDataConfig(item)
+  if (!isDatasetConfig(dc)) return
+  if (!payload.column) {
+    ElMessage.warning('该图表没有可用于下钻的维度')
+    return
+  }
+  drillMeta.value = { title: displayTitle(item), column: payload.column, value: payload.value }
+  drillDialog.value = true
+  drillLoading.value = true
+  drillResult.value = undefined
+  activeDrill = undefined
+  try {
+    const ds = datasetsMeta.value.find((d) => d.id === dc.datasetId)
+    // 下钻明细：把数据集全部字段（维度+数值字段）作为分组列，等价于取原始明细行
+    let dims = (ds?.fields || [])
+      .filter((f) => f.fieldCode)
+      .map((f) => ({ fieldCode: f.fieldCode }))
+    if (!dims.length) {
+      dims = [...(dc.dimensions || []), ...(dc.metrics || [])]
+        .filter((d: any) => d && d.fieldCode)
+        .map((d: any) => ({ fieldCode: d.fieldCode }))
+    }
+    if (!dims.length) {
+      drillDialog.value = false
+      ElMessage.warning('数据集未定义可下钻字段')
+      return
+    }
+    const base = buildDatasetQuery(dc, extraFiltersFor(item))
+    const res = await queryDatasetChart({
+      datasetId: String(dc.datasetId),
+      dimensions: dims,
+      metrics: [],
+      filters: [...base.filters, { fieldCode: payload.column, operator: 'EQ', values: [payload.value] }],
+      sorts: [],
+      limit: 200,
+    })
+    drillResult.value = { columns: res.result.columns, rows: res.result.rows, rowCount: res.result.rows.length }
+  } catch (error: any) {
+    ElMessage.error(error instanceof Error ? error.message : t('dbView.readFailed'))
+    drillDialog.value = false
+  } finally {
+    drillLoading.value = false
+  }
 }
 
 async function openDrill(item: VisualDashboardItem, payload: { column: string; value: string }) {
@@ -623,7 +788,9 @@ async function openDrill(item: VisualDashboardItem, payload: { column: string; v
   drillLoading.value = true
   drillResult.value = undefined
   try {
-    const result = await drillItem(item.id, request)
+    const result = isShare.value
+      ? await drillShareItem(shareToken.value, item.id, request, sharePassword.value || undefined)
+      : await drillItem(item.id, request)
     if (activeDrill === drill) drillResult.value = result
   } catch {
     if (activeDrill === drill) drillDialog.value = false
@@ -651,16 +818,44 @@ function exportItemCsv(item: VisualDashboardItem) {
   if (!res) return
   downloadCSV(resultToCSV(res), `${displayTitle(item) || '数据'}.csv`)
 }
+
+/* 图表实例引用（用于导出 PNG） */
+const chartRefs = new Map<string, any>()
+function setChartRef(id: string | undefined, el: any) {
+  if (!id) return
+  if (el) chartRefs.set(id, el)
+  else chartRefs.delete(id)
+}
+function canExportImage(item: VisualDashboardItem) {
+  const ct = renderItem(item).chartType
+  return ct !== 'TABLE' && ct !== 'NUMBER'
+}
+function exportItemImage(item: VisualDashboardItem) {
+  const id = item.id
+  if (!id) return
+  const inst = chartRefs.get(id)
+  const url: string | null = inst?.getImageDataURL?.() || null
+  if (!url) {
+    ElMessage.warning('当前图表尚未渲染完成，暂不能导出图片')
+    return
+  }
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `${displayTitle(item) || '图表'}.png`
+  a.click()
+}
 async function exportDrill() {
   const drill = activeDrill
-  if (!drillResult.value || !drill) return
-  if (!drill.request.publicationId) {
+  if (!drillResult.value) return
+  if (!drill?.request.publicationId) {
     downloadCSV(resultToCSV(drillResult.value), `${drillTitle.value}.csv`)
     return
   }
   drillExporting.value = true
   try {
-    const csv = await exportOrderDrill(drill.id, drill.request)
+    const csv = isShare.value
+      ? await exportShareOrderDrill(shareToken.value, drill.id, drill.request, sharePassword.value || undefined)
+      : await exportOrderDrill(drill.id, drill.request)
     if (activeDrill === drill) downloadCSV(csv, `${drillTitle.value}.csv`)
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : t('dbView.exportFailed'))
@@ -718,7 +913,36 @@ async function loadAll() {
   const draft = route.query.preview === 'draft'
   const versionId = typeof route.query.versionId === 'string' ? route.query.versionId : undefined
   try {
-    const data = await viewDashboard(dashboardId.value, { draft, versionId })
+    let data: DashboardViewData
+    if (isShare.value) {
+      const meta = await getShareMeta(shareToken.value)
+      if (!meta.valid) {
+        shareGate.visible = true
+        shareGate.title = '分享链接无法访问'
+        shareGate.message = meta.reason || '链接无效或已失效'
+        shareGate.needPassword = false
+        return
+      }
+      if (meta.hasPassword && !sharePassword.value) {
+        shareGate.visible = true
+        shareGate.title = `「${meta.dashboardName || '看板'}」需要提取码`
+        shareGate.message = meta.expireAt ? `请输入分享者提供的提取码（有效期至 ${formatShareTime(meta.expireAt)}）` : '请输入分享者提供的提取码查看看板'
+        shareGate.needPassword = true
+        return
+      }
+      try {
+        data = await getShareView(shareToken.value, sharePassword.value || undefined)
+      } catch (error: any) {
+        shareGate.visible = true
+        shareGate.title = `「${meta.dashboardName || '看板'}」需要提取码`
+        shareGate.message = error?.message || '提取码错误，请重新输入'
+        shareGate.needPassword = true
+        return
+      }
+      shareGate.visible = false
+    } else {
+      data = await viewDashboard(dashboardId.value, { draft, versionId })
+    }
     viewMode.value = data.viewMode
     dashboard.value = data.dashboard || {}
     boards.value = (data.boards || []).map((b) => ({ ...b, name: b.boardName || b.name || t('dbView.board'), id: b.id }))
@@ -781,29 +1005,33 @@ function toggleFullscreen() {
   nextTick(() => computeScale())
 }
 function goBack() { router.back() }
-function goEdit() { router.push({ name: 'VisualDashboardEdit', params: { id: dashboardId.value } }) }
+function goEdit() {
+  if (isShare.value) return
+  router.push({ name: 'VisualDashboardEdit', params: { id: dashboardId.value } })
+}
 function backToLatest() {
   const query = { ...route.query }
   delete query.versionId
   void router.replace({ query })
 }
+function openShare() { shareDialog.value = true }
+function formatShareTime(v?: string) {
+  if (!v) return ''
+  const d = new Date(v)
+  if (isNaN(d.getTime())) return v
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+function submitSharePassword() {
+  const pwd = sharePasswordInput.value.trim()
+  if (!pwd) return
+  sharePassword.value = pwd
+  sharePasswordInput.value = ''
+  void loadAll()
+}
 function openZoom(item: VisualDashboardItem) {
   zoomItem.value = item
   zoomVisible.value = true
-}
-async function shareLink() {
-  const url = window.location.href
-  try {
-    await navigator.clipboard.writeText(url)
-  } catch {
-    const input = document.createElement('input')
-    input.value = url
-    document.body.appendChild(input)
-    input.select()
-    document.execCommand('copy')
-    document.body.removeChild(input)
-  }
-  ElMessage.success(t('dbView.linkCopied'))
 }
 
 watch(bizDate, () => {
@@ -816,6 +1044,7 @@ watch(bizDate, () => {
   }
 })
 watch(() => [route.query.versionId, route.query.preview], () => { void loadAll() })
+watch(() => route.params.token, () => { if (isShare.value) { sharePassword.value = ''; shareGate.visible = false; void loadAll() } })
 watch(fullscreen, () => { nextTick(() => computeScale()) })
 watch(() => contentBounds.value.width, () => { nextTick(() => computeScale()) })
 watch(activeTabId, () => {
@@ -1015,4 +1244,23 @@ onBeforeUnmount(() => {
   .v-sub { display: none; }
   .v-filterbar-hint { display: none; }
 }
+
+/* ==================== 分享访问门禁 ==================== */
+.v-share-gate {
+  position: absolute; inset: 54px 0 0 0; z-index: 20; display: flex; align-items: center; justify-content: center;
+  background: var(--bi-bg); padding: 24px;
+}
+.v-share-card {
+  width: min(440px, 100%); padding: 32px 28px 28px; border-radius: 16px; text-align: center;
+  background: var(--bi-surface); border: 1px solid var(--bi-border); box-shadow: 0 18px 48px -24px rgba(15, 23, 42, .28);
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+}
+.v-share-ico {
+  width: 56px; height: 56px; border-radius: 16px; display: flex; align-items: center; justify-content: center;
+  background: var(--bi-primary-soft); color: var(--bi-primary);
+}
+.v-share-card h2 { margin: 4px 0 0; font-size: 17px; font-weight: 650; color: var(--bi-ink); }
+.v-share-card p { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--bi-ink-3); }
+.v-share-input-row { width: 100%; display: flex; gap: 8px; margin-top: 8px; }
+.v-share-input-row .el-input { flex: 1; }
 </style>

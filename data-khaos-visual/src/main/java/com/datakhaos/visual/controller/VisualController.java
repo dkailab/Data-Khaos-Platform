@@ -7,8 +7,13 @@ import com.datakhaos.datasource.api.model.QueryResult;
 import com.datakhaos.visual.dto.AdhocExecuteResponse;
 import com.datakhaos.visual.dto.AdhocQueryRequest;
 import com.datakhaos.visual.dto.AdhocSaveRequest;
+import com.datakhaos.visual.dto.DraftSaveRequest;
+import com.datakhaos.visual.dto.DraftSaveResult;
 import com.datakhaos.visual.dto.DrillRequest;
 import com.datakhaos.visual.dto.PublishRequest;
+import com.datakhaos.visual.dto.ShareCreateRequest;
+import com.datakhaos.visual.dto.ShareDto;
+import com.datakhaos.visual.dto.ShareMetaDto;
 import com.datakhaos.visual.dto.SaveAsItemRequest;
 import com.datakhaos.visual.entity.VisualAdhocHistory;
 import com.datakhaos.visual.entity.VisualAdhocQuery;
@@ -55,7 +60,7 @@ public class VisualController {
     @Operation(summary = "仪表板详情")
     @GetMapping("/dashboard/{id}")
     public R<VisualDashboard> dashboard(@PathVariable String id) {
-        return R.ok(visualService.getDashboard(id));
+        return R.ok(visualService.dashboardDetail(id));
     }
 
     @Operation(summary = "看板查看态（默认最新发布快照；draft=true 草稿预览；versionId=历史快照）")
@@ -154,6 +159,81 @@ public class VisualController {
     public R<Void> deleteDashboard(@PathVariable String id) {
         visualService.deleteDashboard(id);
         return R.ok();
+    }
+
+    @Operation(summary = "复制看板（另存为副本，返回新看板ID）")
+    @PostMapping("/dashboard/{id}/duplicate")
+    public R<String> duplicateDashboard(@PathVariable String id) {
+        return R.ok(visualService.duplicateDashboard(id));
+    }
+
+    @Operation(summary = "批量保存草稿（单事务保存看板/分析板/组件并处理删除）")
+    @PostMapping("/dashboard/{id}/draft")
+    public R<DraftSaveResult> saveDraft(@PathVariable String id, @RequestBody DraftSaveRequest request) {
+        return R.ok(visualService.saveDraft(id, request));
+    }
+
+    // ==================== 受控分享（只读发布快照） ====================
+
+    @Operation(summary = "创建看板分享链接（支持有效期与提取码）")
+    @PostMapping("/share")
+    public R<ShareDto> createShare(@RequestBody ShareCreateRequest request) {
+        return R.ok(visualService.createShare(request));
+    }
+
+    @Operation(summary = "看板分享链接列表（仅所有者/管理员）")
+    @GetMapping("/dashboard/{id}/shares")
+    public R<List<ShareDto>> listShares(@PathVariable String id) {
+        return R.ok(visualService.listShares(id));
+    }
+
+    @Operation(summary = "取消分享链接")
+    @DeleteMapping("/share/{shareId}")
+    public R<Void> revokeShare(@PathVariable String shareId) {
+        visualService.revokeShare(shareId);
+        return R.ok();
+    }
+
+    @Operation(summary = "分享链接元信息（有效性/是否需要提取码）")
+    @GetMapping("/share/{token}/meta")
+    public R<ShareMetaDto> shareMeta(@PathVariable String token) {
+        return R.ok(visualService.shareMeta(token));
+    }
+
+    @Operation(summary = "分享链接只读查看最新发布快照")
+    @GetMapping("/share/{token}/view")
+    public R<com.datakhaos.visual.dto.DashboardViewDto> shareView(@PathVariable String token,
+                                                                  @RequestParam(required = false) String password) {
+        return R.ok(visualService.shareView(token, password));
+    }
+
+    @Operation(summary = "分享链接下执行组件查询")
+    @PostMapping("/share/{token}/item/{itemId}/execute")
+    public R<QueryResult> executeShareItem(@PathVariable String token, @PathVariable String itemId,
+                                           @RequestParam(required = false) String password,
+                                           @RequestParam(required = false) String filters,
+                                           @RequestParam(required = false) String bizDate) {
+        return R.ok(visualService.executeShareItem(token, password, itemId, filters, bizDate));
+    }
+
+    @Operation(summary = "分享链接下组件下钻查询")
+    @PostMapping("/share/{token}/item/{itemId}/drill")
+    public R<QueryResult> drillShareItem(@PathVariable String token, @PathVariable String itemId,
+                                         @RequestParam(required = false) String password,
+                                         @RequestBody DrillRequest request) {
+        return R.ok(visualService.drillShareItem(token, password, itemId, request));
+    }
+
+    @Operation(summary = "分享链接下导出订单看板下钻结果")
+    @PostMapping("/share/{token}/item/{itemId}/drill/export")
+    public ResponseEntity<String> exportShareOrderDrill(@PathVariable String token, @PathVariable String itemId,
+                                                        @RequestParam(required = false) String password,
+                                                        @RequestBody DrillRequest request) {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=order-region-gmv.csv")
+                .contentType(MediaType.parseMediaType("text/csv;charset=UTF-8"))
+                .body(visualService.exportShareOrderDrill(token, password, itemId, request));
     }
 
     // ==================== 版本控制 ====================

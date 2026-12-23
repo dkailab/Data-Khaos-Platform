@@ -96,7 +96,7 @@
         <span class="e-divider" />
         <button class="e-btn" @click="saveAll()"><el-icon><Document /></el-icon>保存草稿</button>
         <button class="e-btn" @click="preview"><el-icon><View /></el-icon>预览</button>
-        <button class="e-btn primary" @click="openPublish"><el-icon><Top /></el-icon>{{ dashboard.status === 2 ? '发布新版本' : '发布上线' }}</button>
+        <button v-if="dashboard.canManage !== false" class="e-btn primary" @click="openPublish"><el-icon><Top /></el-icon>{{ dashboard.status === 2 ? '发布新版本' : '发布上线' }}</button>
       </div>
     </header>
 
@@ -464,7 +464,7 @@
               <ConfigRow label="刷新间隔"><el-input-number v-model="dashboard.refreshInterval" :min="0" :max="86400" size="small" controls-position="right" /> <span class="e-unit">秒</span></ConfigRow>
             </ConfigGroup>
             <ConfigGroup title="全局筛选器">
-              <div class="e-hint">查看页顶部展示的筛选控件；选择作用范围可限定为全部标签页或当前标签页。</div>
+              <div class="e-hint">查看页顶部展示的筛选控件：支持下拉、文本、单日和日期范围；选择作用范围可限定为全部标签页或当前标签页。</div>
               <div v-for="(gf, gi) in globalFilters" :key="gf.id" class="e-gf-card">
                 <div class="e-gf-head">
                   <span class="e-gf-no">{{ gi + 1 }}</span>
@@ -475,9 +475,11 @@
                   <el-option v-for="opt in globalFilterFieldOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
                 </el-select>
                 <div class="e-gf-row">
-                  <el-select v-model="gf.type" size="small" style="width: 96px">
+                  <el-select v-model="gf.type" size="small" style="width: 108px">
                     <el-option label="下拉选择" value="SELECT" />
                     <el-option label="文本输入" value="INPUT" />
+                    <el-option label="日期选择" value="DATE" />
+                    <el-option label="日期范围" value="DATE_RANGE" />
                   </el-select>
                   <el-select v-model="gf.scope" size="small" style="flex: 1">
                     <el-option label="全部标签页" value="ALL" />
@@ -580,6 +582,17 @@
               <ConfigRow label="背景色"><el-color-picker v-model="styleConfig.bgColor" size="small" :predefine="CONTAINER_BG_PRESETS" /></ConfigRow>
               <ConfigRow label="圆角"><el-input-number v-model="styleConfig.borderRadius" :min="0" :max="24" size="small" controls-position="right" style="width: 96px" /></ConfigRow>
               <ConfigRow label="边框"><el-input-number v-model="styleConfig.borderWidth" :min="0" :max="4" size="small" controls-position="right" style="width: 96px" /></ConfigRow>
+            </ConfigGroup>
+
+            <ConfigGroup title="交互">
+              <ConfigRow label="点击图表">
+                <el-select v-model="clickMode" size="small" style="width: 100%">
+                  <el-option v-if="clickModeIsDataset" label="联动筛选（同页其他图表）" value="LINKAGE" />
+                  <el-option label="下钻明细" value="DRILL" />
+                  <el-option label="无交互" value="NONE" />
+                </el-select>
+              </ConfigRow>
+              <div class="e-hint">{{ clickModeHint }}</div>
             </ConfigGroup>
 
             <!-- 指标卡专属 -->
@@ -720,9 +733,9 @@ import {
   defaultStyleConfig, isDatasetConfig, parseStyle, type ChartStyleConfig, type ConditionalFormatRule,
 } from '@/components/chart/chartConfig'
 import {
-  createBoard, createDashboardPage, deleteBoard, deleteDashboardPage, deleteItem, executeItem, getDashboard,
-  isOrderDashboardItem, listBoards, listDashboardItems, listDashboardPages, publishDashboard, saveItem,
-  updateBoard, updateDashboard, updateDashboardPage, type DashboardPage,
+  createDashboardPage, deleteDashboardPage, executeItem, getDashboard,
+  isOrderDashboardItem, listBoards, listDashboardItems, listDashboardPages, publishDashboard, saveDraft,
+  updateDashboardPage, type DashboardPage,
 } from '@/api/visual'
 import { pageDatasets as fetchDatasets, queryDatasetChart } from '@/api/dataset'
 import { martModelDetail, pageMartMarket } from '@/api/mart'
@@ -754,9 +767,9 @@ interface GlobalFilterConfig {
   id: string
   label: string
   fieldCode: string
-  type: 'SELECT' | 'INPUT'
+  type: 'SELECT' | 'INPUT' | 'DATE' | 'DATE_RANGE'
   placeholder?: string
-  defaultValue?: string
+  defaultValue?: string | string[]
   scope: string
 }
 
@@ -1120,6 +1133,47 @@ const defaultDataConfig = (): ItemDataConfig & Record<string, any> => ({
 })
 const dataConfig = reactive<ItemDataConfig & Record<string, any>>(defaultDataConfig())
 const styleConfig = reactive<ChartStyleConfig>(defaultStyleConfig())
+
+/* 组件点击交互配置（存于 item.config.clickMode） */
+function readItemConfig(item?: VisualDashboardItem | null): Record<string, any> {
+  if (!item?.config) return {}
+  try {
+    const v = JSON.parse(item.config)
+    return v && typeof v === 'object' ? v : {}
+  } catch { return {} }
+}
+const clickModeIsDataset = computed(() => {
+  const item = selectedItems.value[0]
+  return !!item && isDatasetConfig(parseJson(item.dataConfig))
+})
+const clickMode = computed<string>({
+  get() {
+    const item = selectedItems.value[0]
+    if (!item) return 'LINKAGE'
+    const cfg = readItemConfig(item)
+    if (cfg.clickMode) return cfg.clickMode
+    return isDatasetConfig(parseJson(item.dataConfig)) ? 'LINKAGE' : 'DRILL'
+  },
+  set(mode: string) {
+    const item = selectedItems.value[0]
+    if (!item) return
+    pushHistory()
+    const cfg = readItemConfig(item)
+    const defaultMode = isDatasetConfig(parseJson(item.dataConfig)) ? 'LINKAGE' : 'DRILL'
+    if (mode === defaultMode) delete cfg.clickMode
+    else cfg.clickMode = mode
+    item.config = Object.keys(cfg).length ? JSON.stringify(cfg) : ''
+  },
+})
+const clickModeHint = computed(() => {
+  if (clickMode.value === 'NONE') return '展示态禁用点击交互。'
+  if (clickMode.value === 'DRILL') {
+    return clickModeIsDataset.value
+      ? '点击图形数据点，按该维度值查询数据表明细（最多 200 行）。'
+      : '点击图形数据点，按组件「下钻 SQL」查询明细（未配置时回退原查询 SQL）。'
+  }
+  return '点击图形数据点，按该维度值联动筛选同页其他数据集组件。'
+})
 
 const isModelMode = computed(() => parseJson(selectedItems.value[0]?.dataConfig).mode === 'MODEL')
 const modelConfigName = computed(() => parseJson(selectedItems.value[0]?.dataConfig).modelName || '')
@@ -1723,61 +1777,58 @@ function batchDelete() {
 async function saveAll(silent = false) {
   saving.value = true
   try {
-    await updateDashboard({
-      id: dashboardId.value,
+    const activeBefore = activeBoardId.value
+    const payload = {
       name: dashboard.value.name,
       description: dashboard.value.description,
       refreshInterval: dashboard.value.refreshInterval,
-      status: dashboard.value.status === 2 ? 2 : 1,
       layout: JSON.stringify({ canvasWidth: canvasWidth.value, canvasHeight: canvasHeight.value, canvasBg: canvasBg.value, globalFilters: globalFilters.value }),
-    })
-    const existingBoardIds = new Set(((await listBoards(dashboardId.value)) || []).map((b) => b.id))
-    for (const board of boards.value) {
-      const payload: any = { ...board, dashboardId: dashboardId.value, boardName: board.name, name: board.name }
-      if (existingBoardIds.has(board.id)) {
-        await updateBoard(payload)
-      } else {
-        const createdId = await createBoard(payload)
-        const tempId = board.id
-        if (createdId) {
-          board.id = createdId
-          for (const item of items.value) if (item.boardId === tempId) item.boardId = createdId
-          if (activeBoardId.value === tempId) activeBoardId.value = createdId
-        }
-      }
-    }
-    for (const bid of removedBoardIds) { try { await deleteBoard(bid) } catch { /* ignore */ } }
-    removedBoardIds.length = 0
-
-    for (const item of items.value) {
-      const tempId = item.id || ''
-      const payload: VisualDashboardItem = {
-        id: tempId.startsWith('item_') ? undefined : item.id,
+      boards: boards.value.map((b, idx) => ({
+        id: b.id,
+        dashboardId: dashboardId.value,
+        boardName: b.name || b.boardName || '新标签页',
+        subtitle: b.subtitle,
+        icon: b.icon,
+        boardType: b.boardType,
+        layout: b.layout,
+        filters: b.filters,
+        linkGlobal: b.linkGlobal,
+        refreshInterval: b.refreshInterval,
+        collapse: b.collapse,
+        locked: b.locked,
+        sortOrder: b.sortOrder ?? idx,
+        status: b.status ?? 1,
+      })),
+      items: items.value.map((item) => ({
+        id: item.id,
         dashboardId: dashboardId.value,
         boardId: item.boardId || activeBoardId.value,
         pageId: item.pageId,
         title: item.title,
-        chartType: item.chartType as ChartType,
+        chartType: item.chartType,
         datasourceId: item.datasourceId,
         querySql: item.querySql,
+        drillSql: item.drillSql,
+        config: item.config,
         dataConfig: item.dataConfig,
         styleConfig: item.styleConfig,
         posX: item.posX, posY: item.posY, width: item.width, height: item.height,
         zIndex: item.zIndex, bgColor: item.bgColor, borderRadius: item.borderRadius,
         borderWidth: item.borderWidth, borderColor: item.borderColor,
         locked: item.locked, visible: item.visible,
-      }
-      await saveItem(payload)
+      })),
+      removedBoardIds: [...removedBoardIds],
+      removedItemIds: [...removedIds],
     }
-    for (const rid of removedIds) { try { await deleteItem(rid) } catch { /* ignore */ } }
-    removedIds.length = 0
-
-    // 重新加载服务端数据，拿到真实 ID / 排序
-    const freshBoards = await listBoards(dashboardId.value)
-    if (freshBoards?.length) boards.value = freshBoards.map(normalizeBoard)
+    const res = await saveDraft(dashboardId.value, payload)
+    boards.value = (res.boards || []).map(normalizeBoard)
     persistedBoardIds.value = new Set(boards.value.map((b) => b.id))
-    items.value = (await listDashboardItems(dashboardId.value)) || []
-    if (!boards.value.some((b) => b.id === activeBoardId.value)) activeBoardId.value = boards.value[0]?.id || ''
+    items.value = res.items || []
+    removedBoardIds.length = 0
+    removedIds.length = 0
+    const mappedActive = res.boardIdMap?.[activeBefore] || activeBefore
+    if (boards.value.some((b) => b.id === mappedActive)) activeBoardId.value = mappedActive
+    else if (!boards.value.some((b) => b.id === activeBoardId.value)) activeBoardId.value = boards.value[0]?.id || ''
     selectedIds.value = []
     for (const item of items.value) {
       const dc = parseJson(item.dataConfig)
@@ -1821,6 +1872,11 @@ function toggleTheme() { theme.value = theme.value === 'dark' ? 'light' : 'dark'
 /* ==================== 加载 ==================== */
 async function loadAll() {
   dashboard.value = await getDashboard(dashboardId.value)
+  if (dashboard.value.canEdit === false) {
+    ElMessage.error('你没有编辑该看板的权限')
+    void router.replace({ name: 'VisualDashboardView', params: { id: dashboardId.value } })
+    return
+  }
   const layout = parseJson(dashboard.value.layout)
   canvasWidth.value = Number(layout.canvasWidth) || 1920
   canvasHeight.value = Number(layout.canvasHeight) || 1080

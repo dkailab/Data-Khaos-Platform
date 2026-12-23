@@ -2,7 +2,6 @@ package com.datakhaos.auth.service;
 
 import cn.hutool.core.util.RandomUtil;
 import com.datakhaos.auth.dto.CaptchaResponse;
-import com.datakhaos.auth.config.CaptchaProperties;
 import com.datakhaos.common.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -24,7 +23,6 @@ public class CaptchaService {
 
     private static final long EXPIRE_MS = 5 * 60 * 1000L;
     private final Map<String, CaptchaEntry> store = new ConcurrentHashMap<>();
-    private final CaptchaProperties properties;
 
     /**
      * 生成验证码图片
@@ -38,16 +36,13 @@ public class CaptchaService {
     }
 
     /**
-     * 校验验证码（一次有效）；enabled=false 时跳过（用于开发/自动化环境）
+     * 校验验证码（一次有效，验证码为登录必填，不提供跳过开关）。
      */
     public void validate(String captchaId, String code) {
-        if (!properties.isEnabled()) {
-            return;
-        }
-        if (code == null) {
+        if (code == null || code.isBlank()) {
             throw new BusinessException("验证码不能为空");
         }
-        CaptchaEntry entry = captchaId == null ? null : store.remove(captchaId);
+        CaptchaEntry entry = captchaId == null || captchaId.isBlank() ? null : store.remove(captchaId);
         if (entry == null || entry.expireAt < System.currentTimeMillis()) {
             throw new BusinessException("验证码已过期，请重新获取");
         }

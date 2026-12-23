@@ -908,6 +908,10 @@ export interface VisualDashboard {
   collaboratorCount?: number
   /** 看板引用的数据集名称 */
   datasets?: string[]
+  /** 当前用户是否可编辑 */
+  canEdit?: boolean
+  /** 当前用户是否可管理（删除/发布/协作/分享） */
+  canManage?: boolean
   createTime?: string
   updateTime?: string
 }

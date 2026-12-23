@@ -40,7 +40,7 @@ function linkLocation(path: string) {
 }
 const portalHome = computed(() => route.name === 'Dashboard')
 /** 看板查看/编辑属于沉浸式工作区，进入时自动收起左侧导航，离开后恢复原状态 */
-const focusWorkspace = computed(() => /^\/visual\/dashboard\/(view|edit)\//.test(route.path))
+const focusWorkspace = computed(() => /^\/visual\/(dashboard\/(view|edit)|share)\//.test(route.path))
 let sidebarBeforeFocus = false
 watch(focusWorkspace, (focus, wasFocus) => {
   if (focus) {

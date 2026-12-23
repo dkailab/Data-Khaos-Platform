@@ -248,6 +248,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '预览仪表板' },
       },
       {
+        path: 'visual/share/:token',
+        name: 'VisualDashboardShare',
+        component: () => import('@/views/visual/dashboard/DashboardView.vue'),
+        meta: { title: '看板分享' },
+      },
+      {
         path: 'visual/dashboard/chart/:dashboardId/:itemId',
         name: 'VisualChartBuilder',
         component: () => import('@/views/visual/dashboard/ChartBuilder.vue'),

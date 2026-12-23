@@ -38,6 +38,7 @@ data-khaos:
   bi:
     gateway-url: ${PAAS_GATEWAY_URL:http://data-khaos-gateway}
     query-path: ${PAAS_QUERY_PATH:/api/query/execute}
+    chart-cache-ttl-seconds: ${VISUAL_CHART_CACHE_TTL_SECONDS:30}
 
 knife4j:
   enable: true

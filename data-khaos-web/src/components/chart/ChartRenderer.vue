@@ -816,6 +816,11 @@ async function buildMap(): Promise<echarts.EChartsOption | null> {
 async function fetchMapGeo(name: string): Promise<any | null> {
   const adcodeMap: Record<string, string> = { china: '100000_full', 中国: '100000_full', 世界: 'world' }
   const code = adcodeMap[name] || name
+  // 优先加载随前端发布的离线 GeoJSON（内网可用），缺失时再回退阿里云 DataV
+  try {
+    const local = await fetch(`/geo/${encodeURIComponent(code)}.json`)
+    if (local.ok) return await local.json()
+  } catch { /* 本地资源不可用时回退远程 */ }
   const resp = await fetch(`https://geo.datav.aliyun.com/areas_v3/bound/${code}.json`)
   if (!resp.ok) return null
   return resp.json()
@@ -898,6 +903,19 @@ watch(
   () => { void render() },
   { deep: true },
 )
+
+/** 导出当前图表为 PNG（dataURL），供查看页导出图片使用 */
+function getImageDataURL(): string | null {
+  if (!chart) return null
+  try {
+    const rawBg = chartEl.value ? getComputedStyle(chartEl.value).backgroundColor : ''
+    const bg = rawBg && rawBg !== 'rgba(0, 0, 0, 0)' && rawBg !== 'transparent' ? rawBg : '#ffffff'
+    return chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: bg })
+  } catch {
+    return null
+  }
+}
+defineExpose({ getImageDataURL })
 
 onMounted(() => {
   void render()

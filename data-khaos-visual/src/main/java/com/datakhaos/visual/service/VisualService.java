@@ -18,8 +18,13 @@ import com.datakhaos.visual.dto.AdhocExecuteResponse;
 import com.datakhaos.visual.dto.AdhocQueryRequest;
 import com.datakhaos.visual.dto.AdhocSaveRequest;
 import com.datakhaos.visual.dto.DashboardViewDto;
+import com.datakhaos.visual.dto.DraftSaveRequest;
+import com.datakhaos.visual.dto.DraftSaveResult;
 import com.datakhaos.visual.dto.DrillRequest;
 import com.datakhaos.visual.dto.SaveAsItemRequest;
+import com.datakhaos.visual.dto.ShareCreateRequest;
+import com.datakhaos.visual.dto.ShareDto;
+import com.datakhaos.visual.dto.ShareMetaDto;
 import com.datakhaos.visual.entity.VisualAdhocHistory;
 import com.datakhaos.visual.entity.VisualAdhocQuery;
 import com.datakhaos.visual.entity.VisualBoard;
@@ -27,6 +32,7 @@ import com.datakhaos.visual.entity.VisualDashboard;
 import com.datakhaos.visual.entity.VisualDashboardCollaborator;
 import com.datakhaos.visual.entity.VisualDashboardPage;
 import com.datakhaos.visual.entity.VisualDashboardFavorite;
+import com.datakhaos.visual.entity.VisualDashboardShare;
 import com.datakhaos.visual.entity.VisualDashboardItem;
 import com.datakhaos.visual.entity.VisualDashboardVersion;
 import com.datakhaos.visual.mapper.VisualAdhocHistoryMapper;
@@ -35,6 +41,7 @@ import com.datakhaos.visual.mapper.VisualBoardMapper;
 import com.datakhaos.visual.mapper.VisualDashboardItemMapper;
 import com.datakhaos.visual.mapper.VisualDashboardMapper;
 import com.datakhaos.visual.mapper.VisualDashboardVersionMapper;
+import com.datakhaos.visual.mapper.VisualDashboardShareMapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -43,7 +50,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -70,6 +80,8 @@ public class VisualService {
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
     private final com.datakhaos.visual.mapper.VisualDashboardCollaboratorMapper collaboratorMapper;
     private final com.datakhaos.visual.mapper.VisualDashboardPageMapper pageMapper;
+    private final VisualDashboardShareMapper shareMapper;
+    private final VisualAccessService access;
 
     /** 即席查询结果行数上限（防止大结果集拖垮前端/网络） */
     @Value("${visual.adhoc.max-rows:10000}")
@@ -79,20 +91,43 @@ public class VisualService {
 
     public PageResult<VisualDashboard> dashboardPage(long current, long size, String keyword, String projectId,
                                                      String scope) {
+        String userId = access.currentUserId();
         String projectFilter = StrUtil.trimToNull(projectId);
         if (projectFilter != null) {
-            requireProjectMember(MetadataHolder.getUserId(), projectFilter);
+            requireProjectMember(userId, projectFilter);
         }
         String mode = StrUtil.trimToEmpty(scope).toUpperCase();
-        String userId = MetadataHolder.getUserId();
         List<String> favoriteIds = "FAVORITE".equals(mode) ? myFavorites(userId) : List.of();
-        Page<VisualDashboard> page = dashboardMapper.selectPage(new Page<>(current, size),
-                new LambdaQueryWrapper<VisualDashboard>()
-                        .eq("OWNED".equals(mode) && userId != null, VisualDashboard::getCreateBy, userId)
-                        .in("FAVORITE".equals(mode), VisualDashboard::getId, favoriteIds.isEmpty() ? List.of("-") : favoriteIds)
-                        .eq(projectFilter != null, VisualDashboard::getProjectId, projectFilter)
-                        .like(StrUtil.isNotBlank(keyword), VisualDashboard::getName, keyword)
-                        .orderByDesc(VisualDashboard::getCreateTime));
+        boolean admin = access.isAdmin(userId);
+        List<String> projectIds = admin ? List.of() : access.projectGroupIds(userId);
+        Set<String> editCollabIds = new HashSet<>();
+        Set<String> viewCollabIds = new HashSet<>();
+        if (!admin) {
+            for (VisualDashboardCollaborator c : collaboratorMapper.selectList(
+                    new LambdaQueryWrapper<VisualDashboardCollaborator>().eq(VisualDashboardCollaborator::getUserId, userId))) {
+                viewCollabIds.add(c.getDashboardId());
+                if ("EDITOR".equalsIgnoreCase(c.getRole())) editCollabIds.add(c.getDashboardId());
+            }
+        }
+        LambdaQueryWrapper<VisualDashboard> wrapper = new LambdaQueryWrapper<VisualDashboard>()
+                .eq("OWNED".equals(mode), VisualDashboard::getCreateBy, userId)
+                .in("FAVORITE".equals(mode), VisualDashboard::getId, favoriteIds.isEmpty() ? List.of("-") : favoriteIds)
+                .eq(projectFilter != null, VisualDashboard::getProjectId, projectFilter)
+                .like(StrUtil.isNotBlank(keyword), VisualDashboard::getName, keyword)
+                .orderByDesc(VisualDashboard::getCreateTime);
+        if (!admin) {
+            wrapper.and(w -> {
+                w.eq(VisualDashboard::getCreateBy, userId);
+                if (!viewCollabIds.isEmpty()) w.or().in(VisualDashboard::getId, viewCollabIds);
+                if (!projectIds.isEmpty()) w.or().in(VisualDashboard::getProjectId, projectIds);
+            });
+        }
+        Page<VisualDashboard> page = dashboardMapper.selectPage(new Page<>(current, size), wrapper);
+        for (VisualDashboard row : page.getRecords()) {
+            boolean owner = userId.equals(row.getCreateBy());
+            row.setCanManage(admin || owner);
+            row.setCanEdit(admin || owner || editCollabIds.contains(row.getId()));
+        }
         enrichDashboards(page.getRecords());
         return PageResult.of(page.getCurrent(), page.getSize(), page.getTotal(), page.getRecords());
     }
@@ -115,8 +150,8 @@ public class VisualService {
 
     @Transactional(rollbackFor = Exception.class)
     public void favorite(String dashboardId) {
-        String userId = MetadataHolder.getUserId();
-        getDashboard(dashboardId);
+        String userId = access.currentUserId();
+        access.requireView(getDashboard(dashboardId), userId);
         if (!isFavorite(dashboardId, userId)) {
             VisualDashboardFavorite fav = new VisualDashboardFavorite();
             fav.setId(IdWorker.getIdStr());
@@ -137,7 +172,7 @@ public class VisualService {
     /* ---------- 多标签页 ---------- */
 
     public List<VisualDashboardPage> pages(String dashboardId) {
-        getDashboard(dashboardId);
+        access.requireView(getDashboard(dashboardId), access.currentUserId());
         return pageMapper.selectList(new LambdaQueryWrapper<VisualDashboardPage>()
                 .eq(VisualDashboardPage::getDashboardId, dashboardId)
                 .orderByAsc(VisualDashboardPage::getSortOrder));
@@ -148,7 +183,8 @@ public class VisualService {
         if (StrUtil.isBlank(page.getDashboardId())) {
             throw new BusinessException(ResultCode.VALIDATE_FAILED, "缺少看板ID");
         }
-        getDashboard(page.getDashboardId());
+        String userId = access.currentUserId();
+        access.requireEdit(getDashboard(page.getDashboardId()), userId);
         if (StrUtil.isBlank(page.getId())) {
             VisualDashboardPage created = new VisualDashboardPage();
             created.setId(IdWorker.getIdStr());
@@ -167,6 +203,7 @@ public class VisualService {
         if (existing == null || !existing.getDashboardId().equals(page.getDashboardId())) {
             throw new BusinessException(ResultCode.NOT_FOUND, "页面不存在");
         }
+        access.requireEdit(getDashboard(existing.getDashboardId()), userId);
         if (StrUtil.isNotBlank(page.getPageName())) existing.setPageName(page.getPageName());
         if (page.getSortOrder() != null) existing.setSortOrder(page.getSortOrder());
         if (page.getCanvasWidth() != null) existing.setCanvasWidth(page.getCanvasWidth());
@@ -179,7 +216,7 @@ public class VisualService {
 
     @Transactional(rollbackFor = Exception.class)
     public void deletePage(String dashboardId, String pageId) {
-        getDashboard(dashboardId);
+        access.requireEdit(getDashboard(dashboardId), access.currentUserId());
         var list = pages(dashboardId);
         if (list.size() <= 1) {
             throw new BusinessException(ResultCode.VALIDATE_FAILED, "至少保留一个页面");
@@ -195,7 +232,7 @@ public class VisualService {
 
     /** 协作成员列表（权限管控：仅项目内可见）。 */
     public List<VisualDashboardCollaborator> collaborators(String dashboardId) {
-        getDashboard(dashboardId);
+        access.requireView(getDashboard(dashboardId), access.currentUserId());
         return collaboratorMapper.selectList(new LambdaQueryWrapper<VisualDashboardCollaborator>()
                 .eq(VisualDashboardCollaborator::getDashboardId, dashboardId)
                 .orderByAsc(VisualDashboardCollaborator::getRole));
@@ -203,7 +240,10 @@ public class VisualService {
 
     @Transactional(rollbackFor = Exception.class)
     public VisualDashboardCollaborator addCollaborator(String dashboardId, String username, String role) {
-        getDashboard(dashboardId);
+        access.requireManage(getDashboard(dashboardId), access.currentUserId());
+        if (StrUtil.isBlank(username)) {
+            throw new BusinessException("用户名不能为空");
+        }
         var user = jdbc.queryForObject(
                 "SELECT id, username FROM sys_user WHERE username = ? LIMIT 1",
                 (rs, i) -> new Object[]{rs.getString("id"), rs.getString("username")},
@@ -229,7 +269,8 @@ public class VisualService {
 
     @Transactional(rollbackFor = Exception.class)
     public void removeCollaborator(String dashboardId, String userId) {
-        getDashboard(dashboardId);
+        String currentUserId = access.currentUserId();
+        access.requireManage(getDashboard(dashboardId), currentUserId);
         collaboratorMapper.delete(new LambdaQueryWrapper<VisualDashboardCollaborator>()
                 .eq(VisualDashboardCollaborator::getDashboardId, dashboardId)
                 .eq(VisualDashboardCollaborator::getUserId, userId));
@@ -324,44 +365,146 @@ public class VisualService {
         return dashboard;
     }
 
+    /** 复制看板（另存为副本）：克隆分析板、页面与组件并重映射 ID，副本归属当前用户为草稿。 */
+    @Transactional(rollbackFor = Exception.class)
+    public String duplicateDashboard(String dashboardId) {
+        String userId = access.currentUserId();
+        VisualDashboard source = getDashboard(dashboardId);
+        access.requireView(source, userId);
+        String baseName = StrUtil.blankToDefault(source.getName(), "未命名看板");
+        if (baseName.length() > 180) baseName = baseName.substring(0, 180);
+        VisualDashboard copy = new VisualDashboard();
+        copy.setName(baseName + "（副本）");
+        copy.setDescription(source.getDescription());
+        copy.setLayout(source.getLayout());
+        copy.setRefreshInterval(source.getRefreshInterval() == null ? 60 : source.getRefreshInterval());
+        copy.setProjectId(source.getProjectId());
+        copy.setStatus(1);
+        copy.setVersion(0);
+        copy.setCreateBy(userId);
+        dashboardMapper.insert(copy);
+
+        Map<String, String> boardIdMap = new HashMap<>();
+        List<VisualBoard> boards = boardMapper.selectList(new LambdaQueryWrapper<VisualBoard>()
+                .eq(VisualBoard::getDashboardId, dashboardId)
+                .orderByAsc(VisualBoard::getSortOrder));
+        for (VisualBoard b : boards) {
+            VisualBoard nb = copyBoardFields(b, null, copy.getId());
+            nb.setBoardName(StrUtil.blankToDefault(b.getBoardName(), "标签页"));
+            if (nb.getStatus() == null) nb.setStatus(1);
+            if (nb.getCollapse() == null) nb.setCollapse(0);
+            if (nb.getLocked() == null) nb.setLocked(0);
+            boardMapper.insert(nb);
+            boardIdMap.put(b.getId(), nb.getId());
+        }
+
+        Map<String, String> pageIdMap = new HashMap<>();
+        List<VisualDashboardPage> pages = pageMapper.selectList(new LambdaQueryWrapper<VisualDashboardPage>()
+                .eq(VisualDashboardPage::getDashboardId, dashboardId)
+                .orderByAsc(VisualDashboardPage::getSortOrder));
+        for (VisualDashboardPage p : pages) {
+            VisualDashboardPage np = new VisualDashboardPage();
+            np.setDashboardId(copy.getId());
+            np.setPageName(p.getPageName());
+            np.setPageCode(p.getPageCode());
+            np.setSortOrder(p.getSortOrder());
+            np.setCanvasWidth(p.getCanvasWidth());
+            np.setCanvasHeight(p.getCanvasHeight());
+            np.setCanvasBg(p.getCanvasBg());
+            np.setStatus(p.getStatus());
+            pageMapper.insert(np);
+            pageIdMap.put(p.getId(), np.getId());
+        }
+
+        List<VisualDashboardItem> items = itemMapper.selectList(new LambdaQueryWrapper<VisualDashboardItem>()
+                .eq(VisualDashboardItem::getDashboardId, dashboardId)
+                .orderByAsc(VisualDashboardItem::getPosY)
+                .orderByAsc(VisualDashboardItem::getPosX));
+        for (VisualDashboardItem it : items) {
+            VisualDashboardItem ni = copyItemFields(it, null, copy.getId());
+            if (StrUtil.isNotBlank(it.getBoardId())) {
+                ni.setBoardId(boardIdMap.get(it.getBoardId()));
+            }
+            if (StrUtil.isNotBlank(it.getPageId())) {
+                ni.setPageId(pageIdMap.get(it.getPageId()));
+            }
+            itemMapper.insert(ni);
+        }
+        return copy.getId();
+    }
+
+    /** 看板详情（校验查看权限并附带当前用户的可编辑/可管理标记）。 */
+    public VisualDashboard dashboardDetail(String id) {
+        String userId = access.currentUserId();
+        VisualDashboard dashboard = getDashboard(id);
+        access.requireView(dashboard, userId);
+        dashboard.setCanEdit(access.canEdit(dashboard, userId));
+        dashboard.setCanManage(access.canManage(dashboard, userId));
+        return dashboard;
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public String createDashboard(VisualDashboard dashboard) {
+        String userId = access.currentUserId();
         if (StrUtil.isBlank(dashboard.getName())) {
             throw new BusinessException("仪表板名称不能为空");
         }
         if (StrUtil.isNotBlank(dashboard.getProjectId())) {
-            requireProjectMember(MetadataHolder.getUserId(), dashboard.getProjectId());
+            requireProjectMember(userId, dashboard.getProjectId());
         }
-        dashboard.setStatus(dashboard.getStatus() == null ? 1 : dashboard.getStatus());
-        dashboard.setRefreshInterval(dashboard.getRefreshInterval() == null ? 60 : dashboard.getRefreshInterval());
-        if (StrUtil.isBlank(dashboard.getCreateBy())) {
-            dashboard.setCreateBy(MetadataHolder.getUserId());
-        }
-        dashboardMapper.insert(dashboard);
-        return dashboard.getId();
+        // 只接受名称/描述/布局/刷新/项目字段，状态、版本号、创建人等由服务端控制
+        VisualDashboard created = new VisualDashboard();
+        created.setName(dashboard.getName().trim());
+        created.setDescription(dashboard.getDescription());
+        created.setLayout(dashboard.getLayout());
+        created.setRefreshInterval(dashboard.getRefreshInterval() == null ? 60 : dashboard.getRefreshInterval());
+        created.setProjectId(dashboard.getProjectId());
+        created.setStatus(1);
+        created.setVersion(0);
+        created.setCreateBy(userId);
+        dashboardMapper.insert(created);
+        return created.getId();
     }
 
     @Transactional(rollbackFor = Exception.class)
     public void updateDashboard(VisualDashboard dashboard) {
+        String userId = access.currentUserId();
         if (StrUtil.isBlank(dashboard.getId())) {
             throw new BusinessException("仪表板ID不能为空");
         }
-        getDashboard(dashboard.getId());
-        if (StrUtil.isNotBlank(dashboard.getProjectId())) {
-            requireProjectMember(MetadataHolder.getUserId(), dashboard.getProjectId());
+        VisualDashboard existing = getDashboard(dashboard.getId());
+        access.requireEdit(existing, userId);
+        VisualDashboard update = new VisualDashboard();
+        update.setId(existing.getId());
+        if (dashboard.getName() != null && StrUtil.isNotBlank(dashboard.getName())) update.setName(dashboard.getName().trim());
+        if (dashboard.getDescription() != null) update.setDescription(dashboard.getDescription());
+        if (dashboard.getLayout() != null) update.setLayout(dashboard.getLayout());
+        if (dashboard.getRefreshInterval() != null) update.setRefreshInterval(dashboard.getRefreshInterval());
+        if (StrUtil.isNotBlank(dashboard.getProjectId()) && !dashboard.getProjectId().equals(existing.getProjectId())) {
+            access.requireManage(existing, userId);
+            requireProjectMember(userId, dashboard.getProjectId());
+            update.setProjectId(dashboard.getProjectId());
         }
-        dashboardMapper.updateById(dashboard);
+        dashboardMapper.updateById(update);
     }
 
     @Transactional(rollbackFor = Exception.class)
     public void deleteDashboard(String id) {
-        getDashboard(id);
+        access.requireManage(getDashboard(id), access.currentUserId());
         itemMapper.delete(new LambdaQueryWrapper<VisualDashboardItem>()
                 .eq(VisualDashboardItem::getDashboardId, id));
         boardMapper.delete(new LambdaQueryWrapper<VisualBoard>()
                 .eq(VisualBoard::getDashboardId, id));
         versionMapper.delete(new LambdaQueryWrapper<VisualDashboardVersion>()
                 .eq(VisualDashboardVersion::getDashboardId, id));
+        pageMapper.delete(new LambdaQueryWrapper<VisualDashboardPage>()
+                .eq(VisualDashboardPage::getDashboardId, id));
+        collaboratorMapper.delete(new LambdaQueryWrapper<VisualDashboardCollaborator>()
+                .eq(VisualDashboardCollaborator::getDashboardId, id));
+        favoriteMapper.delete(new LambdaQueryWrapper<VisualDashboardFavorite>()
+                .eq(VisualDashboardFavorite::getDashboardId, id));
+        shareMapper.delete(new LambdaQueryWrapper<VisualDashboardShare>()
+                .eq(VisualDashboardShare::getDashboardId, id));
         dashboardMapper.deleteById(id);
     }
 
@@ -370,7 +513,12 @@ public class VisualService {
     /** 上线：生成当前草稿的快照版本，并置为已上线 */
     @Transactional(rollbackFor = Exception.class)
     public Integer publish(String dashboardId, String remark) {
+        String userId = access.currentUserId();
         VisualDashboard dashboard = getDashboard(dashboardId);
+        access.requireManage(dashboard, userId);
+        // 锁定看板行，避免并发发布生成重复版本号
+        Integer lockedVersion = jdbc.queryForObject(
+                "SELECT version FROM visual_dashboard WHERE id = ? FOR UPDATE", Integer.class, dashboardId);
         List<VisualDashboardItem> items = itemMapper.selectList(new LambdaQueryWrapper<VisualDashboardItem>()
                 .eq(VisualDashboardItem::getDashboardId, dashboardId));
         List<VisualBoard> boards = boardMapper.selectList(new LambdaQueryWrapper<VisualBoard>()
@@ -379,7 +527,7 @@ public class VisualService {
         List<VisualDashboardPage> pages = pageMapper.selectList(new LambdaQueryWrapper<VisualDashboardPage>()
                 .eq(VisualDashboardPage::getDashboardId, dashboardId)
                 .orderByAsc(VisualDashboardPage::getSortOrder));
-        int newVersion = (dashboard.getVersion() == null ? 0 : dashboard.getVersion()) + 1;
+        int newVersion = (lockedVersion == null ? 0 : lockedVersion) + 1;
 
         VisualDashboardVersion version = new VisualDashboardVersion();
         version.setDashboardId(dashboardId);
@@ -392,7 +540,7 @@ public class VisualService {
         version.setBoardsJson(writeJson(boards));
         version.setPagesJson(writeJson(pages));
         version.setRemark(remark);
-        version.setCreateBy(MetadataHolder.getUserId());
+        version.setCreateBy(userId);
         versionMapper.insert(version);
 
         VisualDashboard update = new VisualDashboard();
@@ -406,7 +554,7 @@ public class VisualService {
     /** 下线：回到草稿状态 */
     @Transactional(rollbackFor = Exception.class)
     public void unpublish(String dashboardId) {
-        getDashboard(dashboardId);
+        access.requireManage(getDashboard(dashboardId), access.currentUserId());
         VisualDashboard update = new VisualDashboard();
         update.setId(dashboardId);
         update.setStatus(1);
@@ -415,7 +563,7 @@ public class VisualService {
 
     /** 版本列表 */
     public List<VisualDashboardVersion> versionList(String dashboardId) {
-        getDashboard(dashboardId);
+        access.requireView(getDashboard(dashboardId), access.currentUserId());
         List<VisualDashboardVersion> list = versionMapper.selectList(new LambdaQueryWrapper<VisualDashboardVersion>()
                 .eq(VisualDashboardVersion::getDashboardId, dashboardId)
                 .orderByDesc(VisualDashboardVersion::getVersion));
@@ -429,6 +577,7 @@ public class VisualService {
         if (version == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "版本不存在: " + versionId);
         }
+        access.requireView(getDashboard(version.getDashboardId()), access.currentUserId());
         fillPublisherNames(List.of(version));
         return version;
     }
@@ -453,7 +602,14 @@ public class VisualService {
      * @param draft true=编辑者草稿预览；versionId 非空=查看指定历史版本快照
      */
     public DashboardViewDto view(String dashboardId, boolean draft, String versionId) {
+        String userId = access.currentUserId();
         VisualDashboard dashboard = getDashboard(dashboardId);
+        access.requireView(dashboard, userId);
+        boolean canEdit = access.canEdit(dashboard, userId);
+        boolean canManage = access.canManage(dashboard, userId);
+        if (draft && !canEdit) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "没有编辑权限，无法预览草稿");
+        }
         DashboardViewDto dto = new DashboardViewDto();
         VisualDashboardVersion latest = versionMapper.selectOne(new LambdaQueryWrapper<VisualDashboardVersion>()
                 .eq(VisualDashboardVersion::getDashboardId, dashboardId)
@@ -467,6 +623,7 @@ public class VisualService {
                 throw new BusinessException("版本不属于该看板");
             }
             applySnapshot(dto, dashboard, v, "VERSION");
+            decorateViewDashboard(dto, canEdit, canManage);
             return dto;
         }
         if (draft) {
@@ -480,25 +637,38 @@ public class VisualService {
                 dto.setPublishedAt(latest.getCreateTime());
                 dto.setPublishNote(latest.getRemark());
             }
+            decorateViewDashboard(dto, canEdit, canManage);
             return dto;
         }
-        if (latest != null) {
+        boolean online = Integer.valueOf(2).equals(dashboard.getStatus());
+        if (online && latest != null) {
             applySnapshot(dto, dashboard, latest, "PUBLISHED");
+            decorateViewDashboard(dto, canEdit, canManage);
             return dto;
         }
-        // 兼容存量：曾标记已上线但无快照记录的历史看板，退回实时配置
-        if (Integer.valueOf(2).equals(dashboard.getStatus())) {
+        // 兼容存量：已标记上线但无快照记录的历史看板，退回实时配置
+        if (online) {
             dto.setViewMode("LEGACY");
             dto.setDashboard(dashboard);
             dto.setBoards(boards(dashboardId));
             dto.setPages(pages(dashboardId));
             dto.setItems(items(dashboardId));
             dto.setPublishedVersion(dashboard.getVersion());
+            decorateViewDashboard(dto, canEdit, canManage);
             return dto;
         }
+        // 未上线或已下线：不再返回历史快照内容（历史快照仅能通过 versionId 显式查看）
         dto.setViewMode("UNPUBLISHED");
         dto.setDashboard(dashboard);
+        decorateViewDashboard(dto, canEdit, canManage);
         return dto;
+    }
+
+    private void decorateViewDashboard(DashboardViewDto dto, boolean canEdit, boolean canManage) {
+        VisualDashboard meta = dto.getDashboard() == null ? new VisualDashboard() : dto.getDashboard();
+        meta.setCanEdit(canEdit);
+        meta.setCanManage(canManage);
+        dto.setDashboard(meta);
     }
 
     private void applySnapshot(DashboardViewDto dto, VisualDashboard dashboard, VisualDashboardVersion v, String mode) {
@@ -538,7 +708,9 @@ public class VisualService {
     /** 回滚到指定版本：用快照覆盖仪表板信息与组件 */
     @Transactional(rollbackFor = Exception.class)
     public void rollback(String dashboardId, String versionId) {
+        String userId = access.currentUserId();
         VisualDashboard dashboard = getDashboard(dashboardId);
+        access.requireManage(dashboard, userId);
         VisualDashboardVersion version = versionDetail(versionId);
         if (!StrUtil.equals(version.getDashboardId(), dashboardId)) {
             throw new BusinessException("版本不属于该仪表板");
@@ -624,7 +796,7 @@ public class VisualService {
     // ==================== 组件 ====================
 
     public List<VisualDashboardItem> items(String dashboardId) {
-        getDashboard(dashboardId);
+        access.requireView(getDashboard(dashboardId), access.currentUserId());
         return itemMapper.selectList(new LambdaQueryWrapper<VisualDashboardItem>()
                 .eq(VisualDashboardItem::getDashboardId, dashboardId)
                 .orderByAsc(VisualDashboardItem::getPosY)
@@ -633,23 +805,68 @@ public class VisualService {
 
     @Transactional(rollbackFor = Exception.class)
     public void saveItem(VisualDashboardItem item) {
+        String userId = access.currentUserId();
         if (StrUtil.isBlank(item.getDashboardId())) {
             throw new BusinessException("仪表板ID不能为空");
         }
-        getDashboard(item.getDashboardId());
+        VisualDashboard dashboard = getDashboard(item.getDashboardId());
+        access.requireEdit(dashboard, userId);
         if (StrUtil.isBlank(item.getChartType())) {
             item.setChartType("TABLE");
         }
-        // upsert：前端保存图表时携带稳定 ID，重复保存不产生副本
-        if (StrUtil.isBlank(item.getId()) || itemMapper.selectById(item.getId()) == null) {
-            itemMapper.insert(item);
-        } else {
-            itemMapper.updateById(item);
+        if (StrUtil.isNotBlank(item.getBoardId())) {
+            VisualBoard board = boardMapper.selectById(item.getBoardId());
+            if (board == null || !dashboard.getId().equals(board.getDashboardId())) {
+                throw new BusinessException("分析板不属于该看板: " + item.getBoardId());
+            }
         }
+        VisualDashboardItem existing = StrUtil.isBlank(item.getId()) ? null : itemMapper.selectById(item.getId());
+        if (existing != null) {
+            if (!dashboard.getId().equals(existing.getDashboardId())) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "不能将组件移动到其他看板");
+            }
+            itemMapper.updateById(copyItemFields(item, existing.getId(), existing.getDashboardId()));
+        } else {
+            VisualDashboardItem created = copyItemFields(item, item.getId(), dashboard.getId());
+            if (StrUtil.isBlank(item.getId())) created.setId(null);
+            itemMapper.insert(created);
+        }
+    }
+
+    /** 组件字段白名单：忽略客户端提交的 createTime 等非配置字段 */
+    private VisualDashboardItem copyItemFields(VisualDashboardItem src, String id, String dashboardId) {
+        VisualDashboardItem t = new VisualDashboardItem();
+        t.setId(id);
+        t.setDashboardId(dashboardId);
+        t.setBoardId(src.getBoardId());
+        t.setPageId(src.getPageId());
+        t.setTitle(src.getTitle());
+        t.setChartType(src.getChartType());
+        t.setDatasourceId(src.getDatasourceId());
+        t.setQuerySql(src.getQuerySql());
+        t.setDrillSql(src.getDrillSql());
+        t.setConfig(src.getConfig());
+        t.setDataConfig(src.getDataConfig());
+        t.setStyleConfig(src.getStyleConfig());
+        t.setPosX(src.getPosX());
+        t.setPosY(src.getPosY());
+        t.setWidth(src.getWidth());
+        t.setHeight(src.getHeight());
+        t.setZIndex(src.getZIndex());
+        t.setBgColor(src.getBgColor());
+        t.setBorderRadius(src.getBorderRadius());
+        t.setBorderWidth(src.getBorderWidth());
+        t.setBorderColor(src.getBorderColor());
+        t.setLocked(src.getLocked());
+        t.setVisible(src.getVisible());
+        return t;
     }
 
     @Transactional(rollbackFor = Exception.class)
     public void deleteItem(String id) {
+        VisualDashboardItem item = itemMapper.selectById(id);
+        if (item == null) return;
+        access.requireEdit(getDashboard(item.getDashboardId()), access.currentUserId());
         itemMapper.deleteById(id);
     }
 
@@ -657,7 +874,7 @@ public class VisualService {
 
     /** 分析板列表 */
     public List<VisualBoard> boards(String dashboardId) {
-        getDashboard(dashboardId);
+        access.requireView(getDashboard(dashboardId), access.currentUserId());
         return boardMapper.selectList(new LambdaQueryWrapper<VisualBoard>()
                 .eq(VisualBoard::getDashboardId, dashboardId)
                 .orderByAsc(VisualBoard::getSortOrder));
@@ -668,7 +885,7 @@ public class VisualService {
         if (StrUtil.isBlank(board.getDashboardId())) {
             throw new BusinessException("仪表板ID不能为空");
         }
-        getDashboard(board.getDashboardId());
+        access.requireEdit(getDashboard(board.getDashboardId()), access.currentUserId());
         if (StrUtil.isBlank(board.getBoardName())) {
             throw new BusinessException("分析板标题不能为空");
         }
@@ -686,15 +903,46 @@ public class VisualService {
 
     @Transactional(rollbackFor = Exception.class)
     public void updateBoard(VisualBoard board) {
+        String userId = access.currentUserId();
         if (StrUtil.isBlank(board.getId())) {
             throw new BusinessException("分析板ID不能为空");
         }
-        boardMapper.updateById(board);
+        VisualBoard existing = boardMapper.selectById(board.getId());
+        if (existing == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "分析板不存在: " + board.getId());
+        }
+        access.requireEdit(getDashboard(existing.getDashboardId()), userId);
+        if (StrUtil.isNotBlank(board.getDashboardId()) && !existing.getDashboardId().equals(board.getDashboardId())) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "不能将分析板移动到其他看板");
+        }
+        boardMapper.updateById(copyBoardFields(board, existing.getId(), existing.getDashboardId()));
+    }
+
+    private VisualBoard copyBoardFields(VisualBoard src, String id, String dashboardId) {
+        VisualBoard t = new VisualBoard();
+        t.setId(id);
+        t.setDashboardId(dashboardId);
+        t.setBoardName(src.getBoardName());
+        t.setSubtitle(src.getSubtitle());
+        t.setIcon(src.getIcon());
+        t.setBoardType(src.getBoardType());
+        t.setLayout(src.getLayout());
+        t.setFilters(src.getFilters());
+        t.setLinkGlobal(src.getLinkGlobal());
+        t.setRefreshInterval(src.getRefreshInterval());
+        t.setCollapse(src.getCollapse());
+        t.setLocked(src.getLocked());
+        t.setSortOrder(src.getSortOrder());
+        t.setStatus(src.getStatus());
+        return t;
     }
 
     /** 删除分析板（级联删除其组件） */
     @Transactional(rollbackFor = Exception.class)
     public void deleteBoard(String id) {
+        VisualBoard board = boardMapper.selectById(id);
+        if (board == null) return;
+        access.requireEdit(getDashboard(board.getDashboardId()), access.currentUserId());
         itemMapper.delete(new LambdaQueryWrapper<VisualDashboardItem>()
                 .eq(VisualDashboardItem::getBoardId, id));
         boardMapper.deleteById(id);
@@ -707,6 +955,7 @@ public class VisualService {
         if (source == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "分析板不存在: " + id);
         }
+        access.requireEdit(getDashboard(source.getDashboardId()), access.currentUserId());
         VisualBoard copy = new VisualBoard();
         copy.setDashboardId(source.getDashboardId());
         copy.setBoardName(source.getBoardName() + "（副本）");
@@ -736,7 +985,11 @@ public class VisualService {
 
     /** 执行组件查询（可选传入分析板独立筛选 JSON，优先级高于全局筛选） */
     public QueryResult executeItem(String itemId, String filtersJson, String bizDate) {
-        VisualDashboardItem item = requireItem(itemId);
+        VisualDashboardItem item = requireItemForView(itemId);
+        return executeItemInternal(item, filtersJson, bizDate);
+    }
+
+    private QueryResult executeItemInternal(VisualDashboardItem item, String filtersJson, String bizDate) {
         if (orders.supports(item)) {
             return orders.execute(item, bizDate);
         }
@@ -748,6 +1001,12 @@ public class VisualService {
             sql = applyFilters(sql, filtersJson);
         }
         return executeOnDataSource(item.getDatasourceId(), sql);
+    }
+
+    private VisualDashboardItem requireItemForView(String itemId) {
+        VisualDashboardItem item = requireItem(itemId);
+        access.requireView(getDashboard(item.getDashboardId()), access.currentUserId());
+        return item;
     }
 
     /**
@@ -964,7 +1223,11 @@ public class VisualService {
      * 将点击的维度列=值作为 WHERE 条件注入，再叠加分析板独立筛选。
      */
     public QueryResult drillItem(String itemId, DrillRequest request) {
-        VisualDashboardItem item = requireItem(itemId);
+        VisualDashboardItem item = requireItemForView(itemId);
+        return drillItemInternal(item, request);
+    }
+
+    private QueryResult drillItemInternal(VisualDashboardItem item, DrillRequest request) {
         if (orders.supports(item)) {
             return orders.drill(request);
         }
@@ -992,7 +1255,8 @@ public class VisualService {
     }
 
     public String exportOrderDrill(String itemId, DrillRequest request) {
-        if (!orders.supports(requireItem(itemId))) {
+        VisualDashboardItem item = requireItemForView(itemId);
+        if (!orders.supports(item)) {
             throw new BusinessException(ResultCode.NOT_FOUND, "该组件没有已发布的下钻结果");
         }
         return toCsv(orders.drill(request));
@@ -1034,15 +1298,20 @@ public class VisualService {
         } catch (Exception e) {
             throw new BusinessException("参数序列化失败: " + e.getMessage());
         }
+        String userId = access.currentUserId();
         if (StrUtil.isBlank(request.getId())) {
-            entity.setCreateBy(MetadataHolder.getUserId());
+            entity.setCreateBy(userId);
             adhocQueryMapper.insert(entity);
         } else {
             VisualAdhocQuery existing = adhocQueryMapper.selectById(request.getId());
             if (existing == null) {
                 throw new BusinessException(ResultCode.NOT_FOUND, "收藏查询不存在: " + request.getId());
             }
+            if (StrUtil.isNotBlank(existing.getCreateBy()) && !existing.getCreateBy().equals(userId) && !access.isAdmin(userId)) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "无权修改他人的收藏查询");
+            }
             entity.setId(request.getId());
+            entity.setCreateBy(existing.getCreateBy());
             adhocQueryMapper.updateById(entity);
         }
     }
@@ -1126,17 +1395,26 @@ public class VisualService {
                     "JOIN demo_dim_category ca ON o.category_id = ca.id\nORDER BY o.order_date DESC\nLIMIT 100"));
 
     public VisualAdhocQuery getAdhocQuery(String id) {
+        String userId = access.currentUserId();
         VisualAdhocQuery query = adhocQueryMapper.selectById(id);
         if (query == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "收藏查询不存在: " + id);
+        }
+        if (StrUtil.isNotBlank(query.getCreateBy()) && !query.getCreateBy().equals(userId) && !access.isAdmin(userId)) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "无权查看他人的收藏查询");
         }
         return query;
     }
 
     @Transactional(rollbackFor = Exception.class)
     public void deleteAdhocQuery(String id) {
-        if (adhocQueryMapper.selectById(id) == null) {
+        String userId = access.currentUserId();
+        VisualAdhocQuery query = adhocQueryMapper.selectById(id);
+        if (query == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "收藏查询不存在: " + id);
+        }
+        if (StrUtil.isNotBlank(query.getCreateBy()) && !query.getCreateBy().equals(userId) && !access.isAdmin(userId)) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "无权删除他人的收藏查询");
         }
         adhocQueryMapper.deleteById(id);
     }
@@ -1156,7 +1434,7 @@ public class VisualService {
         if (StrUtil.isBlank(request.getDashboardId())) {
             throw new BusinessException("目标仪表板ID不能为空");
         }
-        getDashboard(request.getDashboardId());
+        access.requireEdit(getDashboard(request.getDashboardId()), access.currentUserId());
         if (StrUtil.isBlank(request.getTitle())) {
             throw new BusinessException("组件标题不能为空");
         }
@@ -1173,6 +1451,336 @@ public class VisualService {
         item.setHeight(4);
         itemMapper.insert(item);
         return item.getId();
+    }
+
+    // ==================== 草稿批量保存（原子事务） ====================
+
+    @Transactional(rollbackFor = Exception.class)
+    public DraftSaveResult saveDraft(String dashboardId, DraftSaveRequest req) {
+        String userId = access.currentUserId();
+        VisualDashboard dashboard = getDashboard(dashboardId);
+        access.requireEdit(dashboard, userId);
+        if (req == null) {
+            throw new BusinessException("保存内容不能为空");
+        }
+        VisualDashboard update = new VisualDashboard();
+        update.setId(dashboardId);
+        if (StrUtil.isNotBlank(req.getName())) update.setName(req.getName().trim());
+        if (req.getDescription() != null) update.setDescription(req.getDescription());
+        if (req.getLayout() != null) update.setLayout(req.getLayout());
+        if (req.getRefreshInterval() != null) update.setRefreshInterval(req.getRefreshInterval());
+        if (StrUtil.isNotBlank(req.getProjectId()) && !req.getProjectId().equals(dashboard.getProjectId())) {
+            access.requireManage(dashboard, userId);
+            requireProjectMember(userId, req.getProjectId());
+            update.setProjectId(req.getProjectId());
+        }
+        dashboardMapper.updateById(update);
+
+        DraftSaveResult result = new DraftSaveResult();
+        if (req.getRemovedItemIds() != null) {
+            for (String rid : req.getRemovedItemIds()) {
+                if (StrUtil.isBlank(rid)) continue;
+                VisualDashboardItem existing = itemMapper.selectById(rid);
+                if (existing != null && dashboardId.equals(existing.getDashboardId())) {
+                    itemMapper.deleteById(rid);
+                }
+            }
+        }
+        if (req.getRemovedBoardIds() != null) {
+            for (String rid : req.getRemovedBoardIds()) {
+                if (StrUtil.isBlank(rid)) continue;
+                VisualBoard existing = boardMapper.selectById(rid);
+                if (existing != null && dashboardId.equals(existing.getDashboardId())) {
+                    itemMapper.delete(new LambdaQueryWrapper<VisualDashboardItem>().eq(VisualDashboardItem::getBoardId, rid));
+                    boardMapper.deleteById(rid);
+                }
+            }
+        }
+        if (req.getBoards() != null) {
+            for (VisualBoard b : req.getBoards()) {
+                if (b == null) continue;
+                String clientId = b.getId();
+                VisualBoard existing = StrUtil.isNotBlank(clientId) ? boardMapper.selectById(clientId) : null;
+                if (existing != null && !dashboardId.equals(existing.getDashboardId())) {
+                    throw new BusinessException(ResultCode.FORBIDDEN, "分析板不属于该看板");
+                }
+                if (existing != null) {
+                    VisualBoard t = copyBoardFields(b, existing.getId(), dashboardId);
+                    if (StrUtil.isBlank(t.getBoardName())) t.setBoardName(existing.getBoardName());
+                    boardMapper.updateById(t);
+                } else {
+                    VisualBoard t = copyBoardFields(b, null, dashboardId);
+                    if (StrUtil.isBlank(t.getBoardName())) t.setBoardName("新标签页");
+                    if (t.getStatus() == null) t.setStatus(1);
+                    if (t.getCollapse() == null) t.setCollapse(0);
+                    if (t.getLocked() == null) t.setLocked(0);
+                    if (t.getRefreshInterval() == null) t.setRefreshInterval(60);
+                    if (t.getSortOrder() == null) t.setSortOrder(0);
+                    boardMapper.insert(t);
+                    if (StrUtil.isNotBlank(clientId)) result.getBoardIdMap().put(clientId, t.getId());
+                }
+            }
+        }
+        if (req.getItems() != null) {
+            for (VisualDashboardItem it : req.getItems()) {
+                if (it == null) continue;
+                String clientId = it.getId();
+                if (StrUtil.isNotBlank(it.getBoardId())) {
+                    String mapped = result.getBoardIdMap().getOrDefault(it.getBoardId(), it.getBoardId());
+                    it.setBoardId(mapped);
+                    VisualBoard b = boardMapper.selectById(mapped);
+                    if (b == null || !dashboardId.equals(b.getDashboardId())) {
+                        throw new BusinessException("分析板不属于该看板: " + mapped);
+                    }
+                }
+                VisualDashboardItem existing = StrUtil.isNotBlank(clientId) ? itemMapper.selectById(clientId) : null;
+                if (existing != null) {
+                    if (!dashboardId.equals(existing.getDashboardId())) {
+                        throw new BusinessException(ResultCode.FORBIDDEN, "组件不属于该看板");
+                    }
+                    VisualDashboardItem t = copyItemFields(it, existing.getId(), dashboardId);
+                    if (StrUtil.isBlank(t.getChartType())) t.setChartType(existing.getChartType());
+                    itemMapper.updateById(t);
+                } else {
+                    VisualDashboardItem t = copyItemFields(it, null, dashboardId);
+                    if (StrUtil.isBlank(t.getChartType())) t.setChartType("TABLE");
+                    itemMapper.insert(t);
+                    if (StrUtil.isNotBlank(clientId)) result.getItemIdMap().put(clientId, t.getId());
+                }
+            }
+        }
+        result.setBoards(boardMapper.selectList(new LambdaQueryWrapper<VisualBoard>()
+                .eq(VisualBoard::getDashboardId, dashboardId)
+                .orderByAsc(VisualBoard::getSortOrder)));
+        result.setItems(itemMapper.selectList(new LambdaQueryWrapper<VisualDashboardItem>()
+                .eq(VisualDashboardItem::getDashboardId, dashboardId)
+                .orderByAsc(VisualDashboardItem::getPosY)
+                .orderByAsc(VisualDashboardItem::getPosX)));
+        return result;
+    }
+
+    // ==================== 受控分享（只读发布快照） ====================
+
+    @Transactional(rollbackFor = Exception.class)
+    public ShareDto createShare(ShareCreateRequest req) {
+        String userId = access.currentUserId();
+        if (req == null || StrUtil.isBlank(req.getDashboardId())) {
+            throw new BusinessException("看板ID不能为空");
+        }
+        VisualDashboard dashboard = getDashboard(req.getDashboardId());
+        access.requireManage(dashboard, userId);
+        if (!Integer.valueOf(2).equals(dashboard.getStatus())) {
+            throw new BusinessException("请先发布上线后再创建分享链接");
+        }
+        VisualDashboardShare share = new VisualDashboardShare();
+        share.setDashboardId(dashboard.getId());
+        share.setToken((UUID.randomUUID().toString().replace("-", "")
+                + UUID.randomUUID().toString().replace("-", "")).substring(0, 48));
+        if (StrUtil.isNotBlank(req.getPassword())) {
+            String pwd = req.getPassword().trim();
+            if (pwd.length() > 32) {
+                throw new BusinessException("提取码长度不能超过 32 位");
+            }
+            share.setPasswordHash(sha256("visual-share:" + pwd));
+        }
+        if (req.getExpireDays() != null && req.getExpireDays() > 0) {
+            share.setExpireAt(LocalDateTime.now().plusDays(Math.min(req.getExpireDays(), 3650)));
+        }
+        share.setRevoked(0);
+        share.setCreateBy(userId);
+        shareMapper.insert(share);
+        return toShareDto(share);
+    }
+
+    public List<ShareDto> listShares(String dashboardId) {
+        access.requireManage(getDashboard(dashboardId), access.currentUserId());
+        List<VisualDashboardShare> list = shareMapper.selectList(new LambdaQueryWrapper<VisualDashboardShare>()
+                .eq(VisualDashboardShare::getDashboardId, dashboardId)
+                .orderByDesc(VisualDashboardShare::getCreateTime));
+        List<ShareDto> result = new ArrayList<>();
+        for (VisualDashboardShare s : list) result.add(toShareDto(s));
+        return result;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void revokeShare(String shareId) {
+        String userId = access.currentUserId();
+        VisualDashboardShare share = shareMapper.selectById(shareId);
+        if (share == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "分享链接不存在: " + shareId);
+        }
+        access.requireManage(getDashboard(share.getDashboardId()), userId);
+        share.setRevoked(1);
+        shareMapper.updateById(share);
+    }
+
+    public ShareMetaDto shareMeta(String token) {
+        access.currentUserId();
+        ShareMetaDto meta = new ShareMetaDto();
+        VisualDashboardShare share = findShareByToken(token);
+        if (share == null) {
+            meta.setValid(false);
+            meta.setReason("分享链接不存在或已被删除");
+            return meta;
+        }
+        if (Integer.valueOf(1).equals(share.getRevoked())) {
+            meta.setValid(false);
+            meta.setReason("分享链接已取消");
+            return meta;
+        }
+        if (share.getExpireAt() != null && share.getExpireAt().isBefore(LocalDateTime.now())) {
+            meta.setValid(false);
+            meta.setReason("分享链接已过期");
+            return meta;
+        }
+        VisualDashboard dashboard = dashboardMapper.selectById(share.getDashboardId());
+        if (dashboard == null) {
+            meta.setValid(false);
+            meta.setReason("看板不存在");
+            return meta;
+        }
+        meta.setDashboardName(dashboard.getName());
+        meta.setHasPassword(StrUtil.isNotBlank(share.getPasswordHash()));
+        meta.setExpireAt(share.getExpireAt());
+        meta.setCreatorName(usernameOf(share.getCreateBy()));
+        VisualDashboardVersion latest = latestVersion(dashboard.getId());
+        meta.setPublishedVersion(latest == null ? dashboard.getVersion() : latest.getVersion());
+        if (!Integer.valueOf(2).equals(dashboard.getStatus())) {
+            meta.setValid(false);
+            meta.setReason("看板已下线或尚未发布");
+            return meta;
+        }
+        meta.setValid(true);
+        return meta;
+    }
+
+    public DashboardViewDto shareView(String token, String password) {
+        access.currentUserId();
+        VisualDashboardShare share = verifyShare(token, password);
+        VisualDashboard dashboard = getDashboard(share.getDashboardId());
+        DashboardViewDto dto = new DashboardViewDto();
+        dto.setShared(true);
+        VisualDashboardVersion latest = latestVersion(dashboard.getId());
+        dto.setLatestVersion(latest == null ? null : latest.getVersion());
+        if (latest != null) {
+            applySnapshot(dto, dashboard, latest, "PUBLISHED");
+        } else {
+            // 兼容上线但无快照的存量看板：分享只读展示实时配置
+            dto.setViewMode("LEGACY");
+            dto.setDashboard(dashboard);
+            dto.setBoards(boardMapper.selectList(new LambdaQueryWrapper<VisualBoard>()
+                    .eq(VisualBoard::getDashboardId, dashboard.getId()).orderByAsc(VisualBoard::getSortOrder)));
+            dto.setPages(pageMapper.selectList(new LambdaQueryWrapper<VisualDashboardPage>()
+                    .eq(VisualDashboardPage::getDashboardId, dashboard.getId()).orderByAsc(VisualDashboardPage::getSortOrder)));
+            dto.setItems(itemMapper.selectList(new LambdaQueryWrapper<VisualDashboardItem>()
+                    .eq(VisualDashboardItem::getDashboardId, dashboard.getId())
+                    .orderByAsc(VisualDashboardItem::getPosY).orderByAsc(VisualDashboardItem::getPosX)));
+            dto.setPublishedVersion(dashboard.getVersion());
+        }
+        decorateViewDashboard(dto, false, false);
+        return dto;
+    }
+
+    public QueryResult executeShareItem(String token, String password, String itemId, String filtersJson, String bizDate) {
+        access.currentUserId();
+        VisualDashboardShare share = verifyShare(token, password);
+        VisualDashboardItem item = requireShareItem(share, itemId);
+        return executeItemInternal(item, filtersJson, bizDate);
+    }
+
+    public QueryResult drillShareItem(String token, String password, String itemId, DrillRequest request) {
+        access.currentUserId();
+        VisualDashboardShare share = verifyShare(token, password);
+        VisualDashboardItem item = requireShareItem(share, itemId);
+        return drillItemInternal(item, request);
+    }
+
+    public String exportShareOrderDrill(String token, String password, String itemId, DrillRequest request) {
+        access.currentUserId();
+        VisualDashboardShare share = verifyShare(token, password);
+        VisualDashboardItem item = requireShareItem(share, itemId);
+        if (!orders.supports(item)) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "该组件没有已发布的下钻结果");
+        }
+        return toCsv(orders.drill(request));
+    }
+
+    private VisualDashboardItem requireShareItem(VisualDashboardShare share, String itemId) {
+        VisualDashboardItem item = requireItem(itemId);
+        if (!share.getDashboardId().equals(item.getDashboardId())) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "组件不存在: " + itemId);
+        }
+        return item;
+    }
+
+    private VisualDashboardShare findShareByToken(String token) {
+        if (StrUtil.isBlank(token)) return null;
+        return shareMapper.selectOne(new LambdaQueryWrapper<VisualDashboardShare>()
+                .eq(VisualDashboardShare::getToken, token)
+                .last("LIMIT 1"));
+    }
+
+    private VisualDashboardVersion latestVersion(String dashboardId) {
+        return versionMapper.selectOne(new LambdaQueryWrapper<VisualDashboardVersion>()
+                .eq(VisualDashboardVersion::getDashboardId, dashboardId)
+                .orderByDesc(VisualDashboardVersion::getVersion)
+                .last("LIMIT 1"));
+    }
+
+    private VisualDashboardShare verifyShare(String token, String password) {
+        VisualDashboardShare share = findShareByToken(token);
+        if (share == null || Integer.valueOf(1).equals(share.getRevoked())) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "分享链接不存在或已取消");
+        }
+        if (share.getExpireAt() != null && share.getExpireAt().isBefore(LocalDateTime.now())) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "分享链接已过期");
+        }
+        VisualDashboard dashboard = getDashboard(share.getDashboardId());
+        if (!Integer.valueOf(2).equals(dashboard.getStatus())) {
+            throw new BusinessException(ResultCode.FORBIDDEN, "看板已下线或尚未发布");
+        }
+        if (StrUtil.isNotBlank(share.getPasswordHash())) {
+            if (StrUtil.isBlank(password)) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "请输入提取码");
+            }
+            if (!share.getPasswordHash().equals(sha256("visual-share:" + password.trim()))) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "提取码错误");
+            }
+        }
+        return share;
+    }
+
+    private ShareDto toShareDto(VisualDashboardShare share) {
+        ShareDto dto = new ShareDto();
+        dto.setId(share.getId());
+        dto.setDashboardId(share.getDashboardId());
+        dto.setToken(share.getToken());
+        dto.setHasPassword(StrUtil.isNotBlank(share.getPasswordHash()));
+        dto.setExpireAt(share.getExpireAt());
+        dto.setRevoked(Integer.valueOf(1).equals(share.getRevoked()));
+        dto.setCreateBy(share.getCreateBy());
+        dto.setCreatorName(usernameOf(share.getCreateBy()));
+        dto.setCreateTime(share.getCreateTime());
+        return dto;
+    }
+
+    private String usernameOf(String userId) {
+        if (StrUtil.isBlank(userId)) return "-";
+        try {
+            List<String> names = jdbc.queryForList("SELECT username FROM sys_user WHERE id = ?", String.class, userId);
+            return names.isEmpty() ? userId : names.get(0);
+        } catch (RuntimeException e) {
+            return userId;
+        }
+    }
+
+    private static String sha256(String text) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(md.digest(text.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** 查询结果转 CSV（含 UTF-8 BOM，避免 Excel 中文乱码） */

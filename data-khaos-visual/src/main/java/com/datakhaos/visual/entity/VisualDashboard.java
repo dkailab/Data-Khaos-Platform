@@ -49,6 +49,12 @@ public class VisualDashboard extends BaseEntity {
     /** 看板引用的数据集名称（列表展示用瞬时字段） */
     @com.baomidou.mybatisplus.annotation.TableField(exist = false)
     private java.util.List<String> datasets;
+    /** 当前用户是否可编辑（瞬时字段） */
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private Boolean canEdit;
+    /** 当前用户是否可管理（删除/发布/协作/分享，瞬时字段） */
+    @com.baomidou.mybatisplus.annotation.TableField(exist = false)
+    private Boolean canManage;
     private Integer status;
 
     /** 当前版本号 */
